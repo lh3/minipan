@@ -63,7 +63,7 @@ void mp_pd_parse1(uint64_t len, const uint32_t *seq, const uint64_t *f)
 				uint64_t en = i - 1;
 				int32_t rev = -1; // -1 for palindrome
 				for (j = 0; j < (en - i0 + 1) >> 1; ++j) {
-					uint32_t a = f[seq[i0 + j]], b = f[seq[en - 1 - j] ^ 1];
+					uint64_t a = f[seq[i0 + j]], b = f[seq[en - 1 - j] ^ 1];
 					if (a != b) { rev = a > b; break; }
 				}
 				// TODO: process the phrase [i0,en)
