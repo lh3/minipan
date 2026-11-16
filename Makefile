@@ -3,7 +3,7 @@ CFLAGS=		-std=c99 -g -Wall -O3
 CPPFLAGS=
 LDFLAGS=
 INCLUDES=
-LOBJS=		kommon.o kthread.o build.o
+LOBJS=		kommon.o kthread.o bytesmap.o build.o
 AOBJS=
 MALLOC_O=	mimalloc.o
 PROG=		minipan
@@ -43,3 +43,11 @@ depend:
 		(LC_ALL=C; export LC_ALL; makedepend -Y -- $(CFLAGS) $(DFLAGS) -- *.c *.cpp)
 
 # DO NOT DELETE
+
+build.o: mppriv.h minipan.h ketopt.h
+bytesmap.o: bytesmap.h xxh-lite.h kommon.h
+kommon.o: kommon.h
+kthread.o: kthread.h
+main.o: minipan.h kommon.h
+parse-dna.o: mppriv.h minipan.h xxh-lite.h
+parse.o: mppriv.h minipan.h xxh-lite.h
