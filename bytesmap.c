@@ -21,7 +21,7 @@ struct htb_chunk_s {
 	htb_chunk1_t *chunk;
 };
 
-htb_chunk_t *htb_chunk_init(uint32_t chunk_bit)
+static htb_chunk_t *htb_chunk_init(uint32_t chunk_bit)
 {
 	htb_chunk_t *ch;
 	ch = kom_calloc(htb_chunk_t, 1);
@@ -30,7 +30,7 @@ htb_chunk_t *htb_chunk_init(uint32_t chunk_bit)
 	return ch;
 }
 
-void htb_chunk_destroy(htb_chunk_t *ch)
+static void htb_chunk_destroy(htb_chunk_t *ch)
 {
 	uint32_t i;
 	for (i = 0; i < ch->n_chunk; ++i)
@@ -38,10 +38,10 @@ void htb_chunk_destroy(htb_chunk_t *ch)
 	free(ch->chunk); free(ch);
 }
 
-uint64_t htb_chunk_alloc_offset(htb_chunk_t *ch, uint32_t size)
+static uint64_t htb_chunk_alloc_offset(htb_chunk_t *ch, uint32_t size)
 {
 	if (size <= ch->rest) { // if there is room, allocate
-		uint64_t ret = ch->last << ch->chunk_bit | (ch->chunk[ch->last].sz - ch->rest);
+		uint64_t ret = (uint64_t)ch->last << ch->chunk_bit | (ch->chunk[ch->last].sz - ch->rest);
 		ch->rest -= size;
 		return ret;
 	} else { // need to add a new chunk anyway
@@ -59,7 +59,7 @@ uint64_t htb_chunk_alloc_offset(htb_chunk_t *ch, uint32_t size)
 			ch->last = ch->n_chunk - 1;
 			ch->rest = ch1->sz - size;
 		}
-		return (ch->n_chunk - 1) << ch->chunk_bit;
+		return (uint64_t)(ch->n_chunk - 1) << ch->chunk_bit;
 	}
 }
 
@@ -183,6 +183,7 @@ static inline khint_t htb_sub_put(htb_sub_t *h, uint32_t len, const uint8_t *blo
 		uint8_t *p;
 		x.offset = htb_chunk_alloc_offset(h->ch, len + 8);
 		x.hash = hash;
+		h->keys[i] = x;
 		p = htb_chunk_offset2ptr(h->ch, x.offset);
 		memcpy(p, &id, 4);
 		memcpy(p + 4, &len, 4);
@@ -208,7 +209,7 @@ static inline uint32_t htb_sub_get_id(const htb_sub_t *h, khint_t k)
  * Hash table *
  **************/
 
-htb_t *htb_init(int sub_bits)
+htb_t *htb_init(int sub_bits, int chunk_bits)
 {
 	int i;
 	htb_t *h;
@@ -219,7 +220,7 @@ htb_t *htb_init(int sub_bits)
 		htb_sub_t *s = &h->sub[i];
 		uint32_t x = (uintptr_t)s;
 		s->salt = __kh_splitmix32(&x);
-		s->ch = htb_chunk_init(0);
+		s->ch = htb_chunk_init(chunk_bits);
 	}
 	return h;
 }
@@ -256,6 +257,6 @@ uint32_t htb_put(htb_t *h, uint32_t len, const uint8_t *blob, int *absent)
 	hash = hash64 >> h->bits;
 	s = &h->sub[hash64 & ((1<<h->bits) - 1)];
 	k = htb_sub_put(s, len, blob, hash, h->count, absent);
-	if (*absent) h->count++;
+	if (*absent > 0) h->count++;
 	return htb_sub_get_id(s, k);
 }

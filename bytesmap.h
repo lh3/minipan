@@ -28,7 +28,7 @@ typedef struct {
 extern "C" {
 #endif
 
-htb_t *htb_init(int sub_bits);
+htb_t *htb_init(int sub_bits, int chunk_bits);
 void htb_destroy(htb_t *h);
 uint32_t htb_get(const htb_t *h, uint32_t len, const uint8_t *blob);
 uint32_t htb_put(htb_t *h, uint32_t len, const uint8_t *blob, int *absent);
