@@ -1,4 +1,5 @@
 #include "mppriv.h"
+#include "bytesmap.h"
 #include "xxh-lite.h"
 
 static inline uint64_t mp_pd_gap_hash0(uint8_t fa, uint8_t fb, const uint64_t *f)
@@ -13,9 +14,21 @@ static inline uint64_t mp_pd_gap_hash0(uint8_t fa, uint8_t fb, const uint64_t *f
 	return XXH3_64bits(x, 16);
 }
 
-void mp_pd_parse0(uint64_t len, const uint8_t *seq, const uint64_t *f)
+static int mp_pd_is_rev0(uint64_t len, const uint8_t *seq)
 {
-	uint64_t i, i0 = 0, j;
+	uint64_t j;
+	int rev = -1;
+	for (j = 0; j < (len + 1) >> 1; ++j) {
+		uint8_t a = seq[j], b = seq[len - 1 - j];
+		b = b >= 1 && b <= 4? 5 - b : b;
+		if (a != b) { rev = a > b; break; }
+	}
+	return rev;
+}
+
+void mp_pd_parse0(const htb_t *h0, htb_t *h1, uint64_t len, const uint8_t *seq, const uint64_t *f)
+{
+	uint64_t i, i0 = 0;
 	if (len >= 4) {
 		uint64_t h[3];
 		h[1] = mp_pd_gap_hash0(seq[0], seq[1], f);
@@ -24,15 +37,9 @@ void mp_pd_parse0(uint64_t len, const uint8_t *seq, const uint64_t *f)
 			h[0] = h[1], h[1] = h[2];
 			h[2] = mp_pd_gap_hash0(seq[i-1], seq[i], f); // TODO: we can skip homopolymer runs; probably negligible in practice
 			if (h[1] < h[0] && h[1] < h[2]) { // cut at offset i
-				uint64_t en = i - 1;
-				int32_t rev = -1; // -1 for palindrome
-				for (j = 0; j < (en - i0 + 1) >> 1; ++j) {
-					uint8_t a = seq[i0 + j], b = seq[en - 1 - j];
-					b = b >= 1 && b <= 4? 5 - b : b;
-					if (a != b) { rev = a > b; break; }
-				}
+				int32_t rev = mp_pd_is_rev0(i - 1 - i0, &seq[i0]);
 				// TODO: process the phrase [i0,en)
-				i0 = en;
+				i0 = i - 1;
 			}
 		}
 	} // if len<4, there is only one phrase [0,len)
@@ -49,9 +56,20 @@ static inline uint64_t mp_pd_gap_hash1(uint32_t fa, uint32_t fb, const uint64_t 
 	return XXH3_64bits(x, 16);
 }
 
+static int mp_pd_is_rev1(uint64_t len, const uint32_t *seq, const uint64_t *f)
+{
+	uint64_t j;
+	int rev = -1;
+	for (j = 0; j < (len + 1) >> 1; ++j) {
+		uint64_t a = f[seq[j]], b = f[seq[len - 1 - j] ^ 1];
+		if (a != b) { rev = a > b; break; }
+	}
+	return rev;
+}
+
 void mp_pd_parse1(uint64_t len, const uint32_t *seq, const uint64_t *f)
 {
-	uint64_t i, i0 = 0, j;
+	uint64_t i, i0 = 0;
 	if (len >= 4) {
 		uint64_t h[3];
 		h[1] = mp_pd_gap_hash1(seq[0], seq[1], f);
@@ -60,14 +78,9 @@ void mp_pd_parse1(uint64_t len, const uint32_t *seq, const uint64_t *f)
 			h[0] = h[1], h[1] = h[2];
 			h[2] = mp_pd_gap_hash1(seq[i-1], seq[i], f); // TODO: we can skip homopolymer runs; probably negligible in practice
 			if (h[1] < h[0] && h[1] < h[2]) { // cut at offset i
-				uint64_t en = i - 1;
-				int32_t rev = -1; // -1 for palindrome
-				for (j = 0; j < (en - i0 + 1) >> 1; ++j) {
-					uint64_t a = f[seq[i0 + j]], b = f[seq[en - 1 - j] ^ 1];
-					if (a != b) { rev = a > b; break; }
-				}
+				int32_t rev = mp_pd_is_rev1(i - 1 - i0, &seq[i0], f);
 				// TODO: process the phrase [i0,en)
-				i0 = en;
+				i0 = i - 1;
 			}
 		}
 	} // if len<4, there is only one phrase [0,len)
