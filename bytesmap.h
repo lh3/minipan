@@ -30,8 +30,10 @@ extern "C" {
 
 htb_t *htb_init(int sub_bits, int chunk_bits);
 void htb_destroy(htb_t *h);
-uint32_t htb_get(const htb_t *h, uint32_t len, const uint8_t *blob);
-uint32_t htb_put(htb_t *h, uint32_t len, const uint8_t *blob, int *absent);
+void htb_prefetch_bucket(const htb_t *h, uint64_t hash64);
+void htb_prefetch_blob(const htb_t *h, uint64_t hash64);
+uint32_t htb_get(const htb_t *h, uint32_t len, const uint8_t *blob, uint64_t hash64);
+uint32_t htb_put(htb_t *h, uint32_t len, const uint8_t *blob, uint64_t hash64, int *absent);
 
 #ifdef __cplusplus
 }

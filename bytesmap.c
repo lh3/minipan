@@ -1,7 +1,6 @@
 #include <stdlib.h>
 #include <string.h>
 #include "bytesmap.h"
-#include "xxh-lite.h"
 #include "kommon.h"
 
 /********************
@@ -97,6 +96,29 @@ static inline int htb_sub_eq(const htb_chunk_t *ch, htb_key_t x, uint32_t len, c
 	memcpy(&sz, p + 4, 4);
 	if (sz != len) return 0;
 	return (memcmp(p + 8, blob, sz) == 0);
+}
+
+static inline __attribute__((always_inline)) void htb_sub_prefetch_bucket(const htb_sub_t *h, khint_t hash)
+{
+	khint_t i;
+	if (h->keys == 0) return;
+	i = __kh_h2b(hash, h->salt, h->bits);
+	__builtin_prefetch(&h->used[i>>5]);
+	__builtin_prefetch(&h->keys[i]);
+}
+
+static inline __attribute__((always_inline)) void htb_sub_prefetch_blob(const htb_sub_t *h, khint_t hash)
+{
+	khint_t last, i, mask;
+	if (h->keys == 0) return;
+	i = last = __kh_h2b(hash, h->salt, h->bits);
+	mask = ((khint_t)1U << h->bits) - 1U;
+	while (__kh_used(h->used, i) && h->keys[i].hash != hash) {
+		i = (i + 1U) & mask;
+		if (i == last) return;
+	}
+	if (__kh_used(h->used, i))
+		__builtin_prefetch(htb_chunk_offset2ptr(h->ch, h->keys[i].offset));
 }
 
 static inline khint_t htb_sub_get(const htb_sub_t *h, uint32_t len, const uint8_t *blob, khint_t hash)
@@ -236,24 +258,32 @@ void htb_destroy(htb_t *h)
 	free(h->sub); free(h);
 }
 
-uint32_t htb_get(const htb_t *h, uint32_t len, const uint8_t *blob)
+void htb_prefetch_bucket(const htb_t *h, uint64_t hash64)
 {
-	uint64_t hash64;
+	const htb_sub_t *s = &h->sub[hash64 & ((1<<h->bits) - 1)];
+	htb_sub_prefetch_bucket(s, hash64 >> h->bits);
+}
+
+void htb_prefetch_blob(const htb_t *h, uint64_t hash64)
+{
+	const htb_sub_t *s = &h->sub[hash64 & ((1<<h->bits) - 1)];
+	htb_sub_prefetch_blob(s, hash64 >> h->bits);
+}
+
+uint32_t htb_get(const htb_t *h, uint32_t len, const uint8_t *blob, uint64_t hash64)
+{
 	khint_t hash, k;
 	const htb_sub_t *s;
-	hash64 = XXH3_64bits(blob, len);
 	hash = hash64 >> h->bits;
 	s = &h->sub[hash64 & ((1<<h->bits) - 1)];
 	k = htb_sub_get(s, len, blob, hash);
 	return htb_sub_get_id(s, k);
 }
 
-uint32_t htb_put(htb_t *h, uint32_t len, const uint8_t *blob, int *absent)
+uint32_t htb_put(htb_t *h, uint32_t len, const uint8_t *blob, uint64_t hash64, int *absent)
 {
-	uint64_t hash64;
 	khint_t hash, k;
 	htb_sub_t *s;
-	hash64 = XXH3_64bits(blob, len);
 	hash = hash64 >> h->bits;
 	s = &h->sub[hash64 & ((1<<h->bits) - 1)];
 	k = htb_sub_put(s, len, blob, hash, h->count, absent);
