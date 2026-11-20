@@ -1,5 +1,6 @@
 #include <stdlib.h>
 #include <assert.h>
+#include <string.h>
 #include "mppriv.h"
 #include "kommon.h"
 #include "xxh-lite.h"
@@ -210,7 +211,7 @@ static void mp_pd_phrase1(mp_pd_buf_t *pd, const mp_lvl_t *l0, uint64_t st, uint
 	l1->str[l1->l_str++] = id1 << 1 | (strand < 0);
 }
 
-void mp_pd_parse1(mp_pd_buf_t *pd, const mp_lvl_t *l0, mp_lvl_t *l1)
+int64_t mp_pd_parse1(mp_pd_buf_t *pd, const mp_lvl_t *l0, mp_lvl_t *l1)
 {
 	uint64_t i, i0 = 0;
 	l1->l_str = 0;
@@ -228,12 +229,30 @@ void mp_pd_parse1(mp_pd_buf_t *pd, const mp_lvl_t *l0, mp_lvl_t *l1)
 		}
 	} // if len<4, there is only one phrase [0,len)
 	mp_pd_phrase1(pd, l0, i0, l0->l_str, l1);
+	return l1->l_str == 1? l0->str[0] : -1;
 }
 
 /**************
  * All levels *
  **************/
 
-void mp_pd_parse(int32_t n_lvl, mp_lvl_t *lvl, uint64_t len, const uint8_t *str)
+uint64_t mp_pd_parse(int32_t n_lvl, mp_lvl_t *lvl, uint64_t len, const uint8_t *str)
 {
+	mp_pd_buf_t pd;
+	uint64_t f0[6];
+	int32_t i = 1;
+	if (len < 1) return (uint64_t)-1;
+	assert(n_lvl > 0);
+	mp_gen_fp0(6, f0);
+	memset(&pd, 0, sizeof(pd));
+	mp_pd_parse0(&pd, len, str, f0, &lvl[1]);
+	if (lvl[1].l_str > 1) {
+		for (i = 2; i < n_lvl; ++i) {
+			mp_pd_parse1(&pd, &lvl[i-1], &lvl[i]);
+			if (lvl[i].l_str == 1) break;
+		}
+	}
+	assert(lvl[i].l_str == 1);
+	free(pd.buf);
+	return (uint64_t)lvl[i].str[0]<<8 | i;
 }

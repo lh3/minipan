@@ -17,6 +17,10 @@ typedef struct {
 } mp_lvl_t;
 
 // in parse.c
-void mp_pb_gen_fp0(uint32_t sz, uint64_t *f);
+void mp_gen_fp0(uint32_t sz, uint64_t *f);
+void mp_level_init(int32_t n_lvl, mp_lvl_t *lvl);
+
+// in parse-dna.c
+uint64_t mp_pd_parse(int32_t n_lvl, mp_lvl_t *lvl, uint64_t len, const uint8_t *str);
 
 #endif

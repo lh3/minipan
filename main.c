@@ -5,6 +5,7 @@
 #include "kommon.h"
 
 int main_build(int argc, char *argv[]);
+int main_build_test(int argc, char *argv[]);
 
 static int usage(FILE *fp, int is_long)
 {
@@ -21,6 +22,7 @@ int main(int argc, char *argv[])
 	kom_realtime();
 	if (argc == 1) return usage(stdout, 0);
 	else if (strcmp(argv[1], "build") == 0) ret = main_build(argc-1, argv+1);
+	else if (strcmp(argv[1], "build-test") == 0) ret = main_build_test(argc-1, argv+1);
 	else if (strcmp(argv[1], "version") == 0) {
 		printf("%s\n", MP_VERSION);
 		return 0;
