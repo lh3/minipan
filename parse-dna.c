@@ -160,6 +160,10 @@ static int mp_pd_strand1(const mp_lvl_t *l0, uint64_t len, const uint32_t *str)
 		uint64_t frb = *mp_pd_fptr(l0, str[len - 1 - j] ^ 1);
 		if (ffa != frb) return ffa > frb? 1 : -1;
 	}
+	// all fingerprints tie; confirm with symbols in case of fingerprint collisions
+	for (j = 0; j < (len + 1) >> 1; ++j)
+		if (str[j] != mp_pd_comp1(l0, str[len - 1 - j]))
+			return 1; // not a palindrome; keep the phrase as is
 	return 0;
 }
 
@@ -229,7 +233,7 @@ int64_t mp_pd_parse1(mp_pd_buf_t *pd, const mp_lvl_t *l0, mp_lvl_t *l1)
 		}
 	} // if len<4, there is only one phrase [0,len)
 	mp_pd_phrase1(pd, l0, i0, l0->l_str, l1);
-	return l1->l_str == 1? l0->str[0] : -1;
+	return l1->l_str == 1? l1->str[0] : -1;
 }
 
 /**************
