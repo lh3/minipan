@@ -7,8 +7,8 @@
 #define MP_MAX_LEVEL 64
 
 typedef struct {
-	const htb_t *h0;
-	htb_t *h1;
+	const htb_map_t *h0;
+	htb_map_t *h1;
 	const uint64_t *f0;
 	uint64_t m_f1;
 	uint64_t *f1;

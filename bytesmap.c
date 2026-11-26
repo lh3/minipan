@@ -213,11 +213,11 @@ static inline uint32_t htb_sub_get_id(const htb_sub_t *h, khint_t k)
  * Hash table *
  **************/
 
-htb_t *htb_init(int sub_bits, int chunk_bits)
+htb_map_t *htb_init(int sub_bits, int chunk_bits)
 {
 	int i;
-	htb_t *h;
-	h = kom_calloc(htb_t, 1);
+	htb_map_t *h;
+	h = kom_calloc(htb_map_t, 1);
 	h->bits = sub_bits;
 	h->sub = kom_calloc(htb_sub_t, 1<<h->bits);
 	for (i = 0; i < 1<<h->bits; ++i) {
@@ -229,7 +229,7 @@ htb_t *htb_init(int sub_bits, int chunk_bits)
 	return h;
 }
 
-void htb_destroy(htb_t *h)
+void htb_destroy(htb_map_t *h)
 {
 	int i;
 	for (i = 0; i < 1<<h->bits; ++i) {
@@ -240,19 +240,19 @@ void htb_destroy(htb_t *h)
 	free(h->sub); free(h);
 }
 
-void htb_prefetch_bucket(const htb_t *h, uint64_t hash64)
+void htb_prefetch_bucket(const htb_map_t *h, uint64_t hash64)
 {
 	const htb_sub_t *s = &h->sub[hash64 & ((1<<h->bits) - 1)];
 	htb_sub_prefetch_bucket(s, hash64 >> h->bits);
 }
 
-void htb_prefetch_blob(const htb_t *h, uint64_t hash64)
+void htb_prefetch_blob(const htb_map_t *h, uint64_t hash64)
 {
 	const htb_sub_t *s = &h->sub[hash64 & ((1<<h->bits) - 1)];
 	htb_sub_prefetch_blob(s, hash64 >> h->bits);
 }
 
-uint32_t htb_get(const htb_t *h, uint32_t len, const uint8_t *blob, uint64_t hash64)
+uint32_t htb_get(const htb_map_t *h, uint32_t len, const uint8_t *blob, uint64_t hash64)
 {
 	khint_t hash, k;
 	const htb_sub_t *s;
@@ -262,7 +262,7 @@ uint32_t htb_get(const htb_t *h, uint32_t len, const uint8_t *blob, uint64_t has
 	return htb_sub_get_id(s, k);
 }
 
-uint32_t htb_put(htb_t *h, uint32_t len, const uint8_t *blob, uint64_t hash64, int *absent)
+uint32_t htb_put(htb_map_t *h, uint32_t len, const uint8_t *blob, uint64_t hash64, int *absent)
 {
 	khint_t hash, k;
 	htb_sub_t *s;
