@@ -7,20 +7,7 @@
  * Chunk operations *
  ********************/
 
-typedef struct {
-	uint64_t sz:63, large:1;
-	uint8_t *buf;
-} htb_chunk1_t;
-
-struct htb_chunk_s {
-	uint32_t chunk_bit;
-	uint32_t n_chunk, m_chunk;
-	uint32_t last; // small blocks allocated from chunk[last]
-	uint32_t rest;
-	htb_chunk1_t *chunk;
-};
-
-static htb_chunk_t *htb_chunk_init(uint32_t chunk_bit)
+htb_chunk_t *htb_chunk_init(uint32_t chunk_bit)
 {
 	htb_chunk_t *ch;
 	ch = kom_calloc(htb_chunk_t, 1);
@@ -29,7 +16,7 @@ static htb_chunk_t *htb_chunk_init(uint32_t chunk_bit)
 	return ch;
 }
 
-static void htb_chunk_destroy(htb_chunk_t *ch)
+void htb_chunk_destroy(htb_chunk_t *ch)
 {
 	uint32_t i;
 	for (i = 0; i < ch->n_chunk; ++i)
@@ -37,7 +24,7 @@ static void htb_chunk_destroy(htb_chunk_t *ch)
 	free(ch->chunk); free(ch);
 }
 
-static uint64_t htb_chunk_alloc_offset(htb_chunk_t *ch, uint32_t size)
+uint64_t htb_chunk_alloc_offset(htb_chunk_t *ch, uint32_t size)
 {
 	if (size <= ch->rest) { // if there is room, allocate
 		uint64_t ret = (uint64_t)ch->last << ch->chunk_bit | (ch->chunk[ch->last].sz - ch->rest);
@@ -60,11 +47,6 @@ static uint64_t htb_chunk_alloc_offset(htb_chunk_t *ch, uint32_t size)
 		}
 		return (uint64_t)(ch->n_chunk - 1) << ch->chunk_bit;
 	}
-}
-
-static inline uint8_t *htb_chunk_offset2ptr(const htb_chunk_t *ch, uint64_t offset)
-{
-	return ch->chunk[offset >> ch->chunk_bit].buf + (offset & ((1U<<ch->chunk_bit) - 1));
 }
 
 /******************
