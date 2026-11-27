@@ -5,13 +5,6 @@
 #include "kommon.h"
 #include "xxh-lite.h"
 
-typedef uint32_t mp_id_t;
-
-typedef struct {
-	int64_t m_buf;
-	uint64_t *buf;
-} mp_pd_buf_t;
-
 static inline uint64_t mp_pd_hash64(uint64_t x)
 {
 	x ^= x >> 30;
@@ -98,14 +91,14 @@ static void mp_pd_phrase0(mp_pd_buf_t *pd, const uint8_t *str, uint64_t st, uint
 			} else l1->f1[t^1] = l1->f1[t]; // if palindrome, both strands get the same fingerprint
 		}
 	}
-	kom_grow(mp_id_t, l1->str, l1->l_str, l1->m_str);
-	l1->str[l1->l_str++] = id1 << 1 | (strand < 0);
+	kom_grow(mp_id_t, pd->str, pd->l_str, pd->m_str);
+	pd->str[pd->l_str++] = id1 << 1 | (strand < 0);
 }
 
 void mp_pd_parse0(mp_pd_buf_t *pd, uint64_t len, const uint8_t *str, const uint64_t *f0, mp_lvlb_t *l1)
 {
 	uint64_t i, i0 = 0;
-	l1->l_str = 0;
+	pd->l_str = 0;
 	if (len >= 4) {
 		uint64_t h[3];
 		h[1] = mp_pd_gap_hash0(str[0], str[1], f0);
@@ -175,16 +168,16 @@ static void mp_pd_phrase1(mp_pd_buf_t *pd, const mp_lvlb_t *l0, uint64_t st, uin
 	mp_id_t id1 = (mp_id_t)-1, n10 = l1->h0? l1->h0->count : 0;
 
 	assert(en > st);
-	strand = mp_pd_strand1(l0, en - st, &l0->str[st]);
+	strand = mp_pd_strand1(l0, en - st, &pd->str[st]);
 	if (strand < 0) { // add the revcomp
 		uint64_t t = (en - st + 1) >> 1; // TODO: this assumes mp_id_t is uint32_t
 		mp_id_t *buf;
 		kom_grow(uint64_t, pd->buf, t - 1, pd->m_buf);
 		buf = (mp_id_t*)pd->buf;
 		for (i = 0; i < en - st; ++i)
-			buf[en - st - 1 - i] = mp_pd_comp1(l0, l0->str[st + i]);
+			buf[en - st - 1 - i] = mp_pd_comp1(l0, pd->str[st + i]);
 		p = buf;
-	} else p = &l0->str[st]; // add the original sequence
+	} else p = &pd->str[st]; // add the original sequence
 	hash64 = XXH3_64bits(p, (en - st) * sizeof(mp_id_t));
 	if (l1->h0)
 		id1 = htb_get(l1->h0, (en - st) * sizeof(mp_id_t), (const uint8_t*)p, hash64);
@@ -197,10 +190,10 @@ static void mp_pd_phrase1(mp_pd_buf_t *pd, const mp_lvlb_t *l0, uint64_t st, uin
 			kom_grow(uint64_t, pd->buf, en - st - 1, pd->m_buf);
 			if (strand >= 0) {
 				for (i = 0; i < en - st; ++i)
-					pd->buf[i] = *mp_pd_fptr(l0, l0->str[st + i]);
+					pd->buf[i] = *mp_pd_fptr(l0, pd->str[st + i]);
 			} else {
 				for (i = 0; i < en - st; ++i)
-					pd->buf[i] = *mp_pd_fptr(l0, mp_pd_comp1(l0, l0->str[en - 1 - i]));
+					pd->buf[i] = *mp_pd_fptr(l0, mp_pd_comp1(l0, pd->str[en - 1 - i]));
 			}
 			kom_grow(uint64_t, l1->f1, (id1 - n10) * 2 + 1, l1->m_f1);
 			t = (id1 - n10) << 1;
@@ -211,29 +204,30 @@ static void mp_pd_phrase1(mp_pd_buf_t *pd, const mp_lvlb_t *l0, uint64_t st, uin
 			} else l1->f1[t^1] = l1->f1[t]; // if palindrome, both strands get the same fingerprint
 		}
 	}
-	kom_grow(mp_id_t, l1->str, l1->l_str, l1->m_str);
-	l1->str[l1->l_str++] = id1 << 1 | (strand < 0);
+	kom_grow(mp_id_t, pd->str, pd->l_str, pd->m_str);
+	pd->str[pd->l_str++] = id1 << 1 | (strand < 0);
 }
 
 int64_t mp_pd_parse1(mp_pd_buf_t *pd, const mp_lvlb_t *l0, mp_lvlb_t *l1)
 {
 	uint64_t i, i0 = 0;
-	l1->l_str = 0;
-	if (l0->l_str >= 4) {
+	int64_t l_str0 = pd->l_str;
+	pd->l_str = 0;
+	if (l_str0 >= 4) {
 		uint64_t h[3];
-		h[1] = mp_pd_gap_hash1(l0, l0->str[0], l0->str[1]);
-		h[2] = mp_pd_gap_hash1(l0, l0->str[1], l0->str[2]);
-		for (i = 3; i < l0->l_str; ++i) {
+		h[1] = mp_pd_gap_hash1(l0, pd->str[0], pd->str[1]);
+		h[2] = mp_pd_gap_hash1(l0, pd->str[1], pd->str[2]);
+		for (i = 3; i < l_str0; ++i) {
 			h[0] = h[1], h[1] = h[2];
-			h[2] = mp_pd_gap_hash1(l0, l0->str[i-1], l0->str[i]);
+			h[2] = mp_pd_gap_hash1(l0, pd->str[i-1], pd->str[i]);
 			if (h[1] < h[0] && h[1] < h[2]) { // cut at offset i
 				mp_pd_phrase1(pd, l0, i0, i - 1, l1);
 				i0 = i - 1;
 			}
 		}
 	} // if len<4, there is only one phrase [0,len)
-	mp_pd_phrase1(pd, l0, i0, l0->l_str, l1);
-	return l1->l_str == 1? l1->str[0] : -1;
+	mp_pd_phrase1(pd, l0, i0, l_str0, l1);
+	return pd->l_str == 1? pd->str[0] : -1;
 }
 
 /**************
@@ -245,18 +239,20 @@ uint64_t mp_pd_parse(int32_t n_lvl, mp_lvlb_t *lvl, uint64_t len, const uint8_t 
 	mp_pd_buf_t pd;
 	uint64_t f0[5];
 	int32_t i = 1;
+	mp_id_t id_last;
 	if (len < 1) return (uint64_t)-1;
 	assert(n_lvl > 0);
 	mp_gen_fp0(5, f0);
 	memset(&pd, 0, sizeof(pd));
 	mp_pd_parse0(&pd, len, str, f0, &lvl[1]);
-	if (lvl[1].l_str > 1) {
+	if (pd.l_str > 1) {
 		for (i = 2; i < n_lvl; ++i) {
 			mp_pd_parse1(&pd, &lvl[i-1], &lvl[i]);
-			if (lvl[i].l_str == 1) break;
+			if (pd.l_str == 1) break;
 		}
 	}
-	assert(lvl[i].l_str == 1);
-	free(pd.buf);
-	return (uint64_t)lvl[i].str[0]<<8 | i;
+	assert(pd.l_str == 1);
+	id_last = pd.str[0];
+	free(pd.buf); free(pd.str);
+	return (uint64_t)id_last<<8 | i;
 }

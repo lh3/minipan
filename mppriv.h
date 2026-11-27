@@ -7,14 +7,21 @@
 
 #define MP_LVL_MAX 64
 
+typedef uint32_t mp_id_t;
+
+typedef struct {
+	int64_t m_buf;
+	uint64_t *buf; // buffer for revcomp
+	int64_t l_str, m_str;
+	mp_id_t *str; // level string
+} mp_pd_buf_t;
+
 typedef struct {
 	const htb_map_t *h0;
 	htb_map_t *h1;
 	const uint64_t *f0;
 	uint64_t m_f1;
 	uint64_t *f1;
-	int64_t l_str, m_str;
-	uint32_t *str;
 } mp_lvlb_t;
 
 typedef struct {
