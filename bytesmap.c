@@ -278,7 +278,7 @@ uint64_t htb_get_array(const htb_map_t *h, htb_uint8_p *a)
 	khint_t i, k;
 	for (i = 0; i < 1<<h->bits; ++i) {
 		const htb_sub_t *s = &h->sub[i];
-		for (k = 0; k < 1U<<s->bits; ++k) {
+		for (k = 0; k < kh_end(s); ++k) {
 			uint32_t id;
 			uint8_t *p;
 			if (!__kh_used(s->used, k)) continue;

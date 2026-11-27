@@ -49,6 +49,7 @@ int main_build_test(int argc, char *argv[])
 		head[n_seq].head = x;
 		head[n_seq++].label = (char*)t;
 	}
+	for (i = 0; i < MP_LVL_MAX; ++i) lvl[i].h0 = lvl[i].h1, lvl[i].h1 = 0;
 	d = mp_dyn_b2d(MP_AT_NT, MP_LVL_MAX, lvl, n_seq, head);
 	htb_chunk_destroy(name);
 

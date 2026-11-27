@@ -28,7 +28,7 @@ typedef struct {
 } mp_strhead_t;
 
 typedef struct {
-	int32_t n_head, n_lvl;
+	int32_t n_str, n_lvl;
 	mp_alphabet_t at;
 	mp_strhead_t *head;
 	mp_lvld_t lvl[MP_LVL_MAX];
