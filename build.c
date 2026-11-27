@@ -9,7 +9,7 @@
 #include "kseq.h"
 KSEQ_INIT(gzFile, gzread)
 
-int main_build_test(int argc, char *argv[])
+int main_build0(int argc, char *argv[])
 {
 	int c;
 	int64_t i, n_seq = 0, m_seq = 0;
@@ -20,11 +20,13 @@ int main_build_test(int argc, char *argv[])
 	mp_lvlb_t lvl[MP_LVL_MAX];
 	htb_chunk_t *name = 0;
 	mp_dyn_t *d;
+	char *fn_out = 0;
 
-	while ((c = ketopt(&o, argc, argv, 1, "", 0)) >= 0) {
+	while ((c = ketopt(&o, argc, argv, 1, "o:", 0)) >= 0) {
+		if (c == 'o') fn_out = o.arg;
 	}
 	if (o.ind == argc) {
-		fprintf(stderr, "Usage: minipan build-test <in.fa>\n");
+		fprintf(stderr, "Usage: minipan build0 [-o FILE] <in.fa>\n");
 		return 1;
 	}
 
@@ -52,6 +54,7 @@ int main_build_test(int argc, char *argv[])
 	for (i = 0; i < MP_LVL_MAX; ++i) lvl[i].h0 = lvl[i].h1, lvl[i].h1 = 0;
 	d = mp_dyn_b2d(MP_AT_NT, MP_LVL_MAX, lvl, n_seq, head);
 	htb_chunk_destroy(name);
+	if (fn_out) mp_mpd_write(fn_out, d);
 
 	kseq_destroy(ks);
 	gzclose(fp);

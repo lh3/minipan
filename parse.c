@@ -57,17 +57,18 @@ void mp_dyn_b2d1(const mp_lvlb_t *b, mp_lvld_t *d, int is0, uint64_t n_id)
 mp_dyn_t *mp_dyn_b2d(mp_alphabet_t at, int32_t n_lvl, mp_lvlb_t *lvl, int32_t n_str, const mp_strhead_t *head)
 {
 	mp_dyn_t *d;
-	uint64_t l_labels = 0, n_id_prev;
+	uint64_t l_labels, n_id_prev;
 	int32_t i;
 
 	d = kom_calloc(mp_dyn_t, 1);
 	d->at = at;
+	d->l_labels = 0;
 
 	for (i = 0; i < n_str; ++i)
-		l_labels += strlen(head[i].label) + 1;
+		d->l_labels += strlen(head[i].label) + 1;
 	d->n_str = n_str;
 	d->head = kom_calloc(mp_strhead_t, n_str);
-	d->labels = kom_calloc(char, l_labels);
+	d->labels = kom_calloc(char, d->l_labels);
 	for (i = 0, l_labels = 0; i < n_str; ++i) {
 		int32_t l = strlen(head[i].label);
 		d->head[i].label = &d->labels[l_labels];

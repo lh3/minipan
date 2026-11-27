@@ -7,4 +7,21 @@
 
 typedef enum { MP_AT_32=0, MP_AT_NT, MP_AT_AA, MP_AT_ASCII, MP_AT_BYTE } mp_alphabet_t;
 
+typedef uint32_t mp_id_t;
+
+struct mp_dyn_s;
+typedef struct mp_dyn_s mp_dyn_t;
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+// in format.c
+int32_t mp_mpd_write(const char *fn, const mp_dyn_t *d);
+mp_dyn_t *mp_mpd_read(const char *fn);
+
+#ifdef __cplusplus
+}
+#endif
+
 #endif

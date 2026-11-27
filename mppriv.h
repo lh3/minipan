@@ -7,8 +7,6 @@
 
 #define MP_LVL_MAX 64
 
-typedef uint32_t mp_id_t;
-
 typedef struct {
 	int64_t m_buf;
 	uint64_t *buf; // buffer for revcomp
@@ -34,13 +32,14 @@ typedef struct {
 	uint64_t head;
 } mp_strhead_t;
 
-typedef struct {
+struct mp_dyn_s {
 	int32_t n_str, n_lvl;
+	int64_t l_labels;
 	mp_alphabet_t at;
 	mp_strhead_t *head;
 	mp_lvld_t lvl[MP_LVL_MAX];
 	char *labels;
-} mp_dyn_t;
+};
 
 // in parse.c
 void mp_gen_fp0(uint32_t sz, uint64_t *f);

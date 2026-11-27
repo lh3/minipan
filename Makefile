@@ -3,7 +3,7 @@ CFLAGS=		-std=c99 -g -Wall -O3
 CPPFLAGS=
 LDFLAGS=
 INCLUDES=
-LOBJS=		kommon.o kthread.o bytesmap.o parse.o parse-dna.o build.o
+LOBJS=		kommon.o kthread.o bytesmap.o parse.o parse-dna.o format.o build.o
 AOBJS=
 MALLOC_O=	mimalloc.o
 PROG=		minipan
@@ -44,10 +44,11 @@ depend:
 
 # DO NOT DELETE
 
-build.o: mppriv.h minipan.h ketopt.h
+build.o: mppriv.h minipan.h bytesmap.h bpa.h kommon.h ketopt.h kseq.h
 bytesmap.o: bytesmap.h kommon.h
+format.o: mppriv.h minipan.h bytesmap.h bpa.h kommon.h
 kommon.o: kommon.h
 kthread.o: kthread.h
 main.o: minipan.h kommon.h
-parse-dna.o: mppriv.h minipan.h bytesmap.h xxh-lite.h
-parse.o: mppriv.h minipan.h xxh-lite.h
+parse-dna.o: mppriv.h minipan.h bytesmap.h bpa.h kommon.h xxh-lite.h
+parse.o: kommon.h mppriv.h minipan.h bytesmap.h bpa.h xxh-lite.h
