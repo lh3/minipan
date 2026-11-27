@@ -28,15 +28,17 @@ typedef struct {
 } mp_strhead_t;
 
 typedef struct {
-	int32_t n_str, n_lvl;
-	mp_alphabet_t al;
-	mp_strhead_t *str;
+	int32_t n_head, n_lvl;
+	mp_alphabet_t at;
+	mp_strhead_t *head;
 	mp_lvld_t lvl[MP_LVL_MAX];
+	char *labels;
 } mp_dyn_t;
 
 // in parse.c
 void mp_gen_fp0(uint32_t sz, uint64_t *f);
 void mp_lvlb_init(int32_t n_lvl, mp_lvlb_t *lvl);
+mp_dyn_t *mp_dyn_b2d(mp_alphabet_t at, int32_t n_lvl, mp_lvlb_t *lvl, int32_t n_head, const mp_strhead_t *head);
 
 // in parse-dna.c
 uint64_t mp_pd_parse(int32_t n_lvl, mp_lvlb_t *lvl, uint64_t len, const uint8_t *str);

@@ -19,6 +19,7 @@ int main_build_test(int argc, char *argv[])
 	kseq_t *ks;
 	mp_lvlb_t lvl[MP_LVL_MAX];
 	htb_chunk_t *name = 0;
+	mp_dyn_t *d;
 
 	while ((c = ketopt(&o, argc, argv, 1, "", 0)) >= 0) {
 	}
@@ -48,12 +49,8 @@ int main_build_test(int argc, char *argv[])
 		head[n_seq].head = x;
 		head[n_seq++].label = (char*)t;
 	}
-	for (i = 0; i < MP_LVL_MAX; ++i) {
-		if (lvl[i].m_str == 0) continue;
-		free(lvl[i].str);
-		lvl[i].l_str = lvl[i].m_str = 0, lvl[i].str = 0;
-		lvl[i].h0 = lvl[i].h1, lvl[i].h1 = 0;
-	}
+	d = mp_dyn_b2d(MP_AT_NT, MP_LVL_MAX, lvl, n_seq, head);
+	htb_chunk_destroy(name);
 
 	kseq_destroy(ks);
 	gzclose(fp);
