@@ -11,7 +11,8 @@ static int usage(FILE *fp, int is_long)
 {
 	fprintf(fp, "Usage: minipan <command> <arguments>\n");
 	fprintf(fp, "Commands:\n");
-	fprintf(fp, "  build      build the archieve\n");
+	fprintf(fp, "  build0     build archive on a single thread (for testing)\n");
+	fprintf(fp, "  build      build archive (not implemented)\n");
 	fprintf(fp, "  version    print the version number\n");
 	return fp == stdout? 0 : 1;
 }

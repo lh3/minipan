@@ -31,7 +31,7 @@ int32_t mp_mpd_write(const char *fn, const mp_dyn_t *d)
 		fwrite(zero, 1, l_labels8 - d->l_labels, fp);
 	for (i = 0; i < d->n_str; ++i)
 		fwrite(&d->head[i].head, 1, 8, fp);
-	for (i = 0; i < d->n_lvl; ++i) {
+	for (i = 1; i < d->n_lvl; ++i) {
 		const mp_lvld_t *l = &d->lvl[i];
 		uint64_t x = (uint64_t)l->off.sz<<8 | l->off.b;
 		uint64_t y = (uint64_t)l->a.sz<<8   | l->a.b;
@@ -64,6 +64,7 @@ mp_dyn_t *mp_mpd_read(const char *fn)
 	fread(&d->l_labels, 8, 1, fp);
 	fread(&d->n_str, 4, 1, fp);
 	fread(&d->n_lvl, 4, 1, fp);
+	assert(d->n_lvl <= MP_LVL_MAX);
 	fread(tab, 1, 256, fp); // placeholder
 	d->labels = kom_calloc(char, d->l_labels);
 	fread(d->labels, 1, d->l_labels, fp);
@@ -74,7 +75,7 @@ mp_dyn_t *mp_mpd_read(const char *fn)
 		p += strlen(p) + 1;
 	}
 	assert(p - d->labels <= d->l_labels); // TODO: return an error, not aborting
-	for (i = 0; i < d->n_lvl; ++i) {
+	for (i = 1; i < d->n_lvl; ++i) {
 		mp_lvld_t *l = &d->lvl[i];
 		uint64_t x, y;
 		fread(&x, 8, 1, fp);
