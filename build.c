@@ -13,11 +13,12 @@ int main_build_test(int argc, char *argv[])
 {
 	int c;
 	int64_t i, n_seq = 0, m_seq = 0;
-	uint64_t *head = 0;
+	mp_strhead_t *head = 0;
 	ketopt_t o = KETOPT_INIT;
 	gzFile fp;
 	kseq_t *ks;
-	mp_lvl_t lvl[MP_MAX_LEVEL];
+	mp_lvlb_t lvl[MP_LVL_MAX];
+	htb_chunk_t *name = 0;
 
 	while ((c = ketopt(&o, argc, argv, 1, "", 0)) >= 0) {
 	}
@@ -30,21 +31,28 @@ int main_build_test(int argc, char *argv[])
 	assert(fp);
 	ks = kseq_init(fp);
 
-	mp_level_init(MP_MAX_LEVEL, lvl);
+	mp_lvlb_init(MP_LVL_MAX, lvl);
+	name = htb_chunk_init(20);
 	while (kseq_read(ks) >= 0) {
-		uint64_t x;
+		uint64_t x, y;
+		uint8_t *t;
 		if (ks->seq.l == 0) continue;
 		for (i = 0; i < ks->seq.l; ++i)
-			ks->seq.s[i] = kom_nt4_table[(uint8_t)ks->seq.s[i]] + 1;
-		x = mp_pd_parse(MP_MAX_LEVEL, lvl, ks->seq.l, (uint8_t*)ks->seq.s);
+			ks->seq.s[i] = kom_nt4_table[(uint8_t)ks->seq.s[i]];
+		x = mp_pd_parse(MP_LVL_MAX, lvl, ks->seq.l, (uint8_t*)ks->seq.s);
 		fprintf(stderr, "%s\t%d\n", ks->name.s, (int)x&0xff);
-		kom_grow(uint64_t, head, n_seq, m_seq);
-		head[n_seq++] = x;
+		y = htb_chunk_alloc_offset(name, ks->name.l + 1);
+		t = htb_chunk_offset2ptr(name, y);
+		memcpy(t, ks->name.s, ks->name.l + 1);
+		kom_grow(mp_strhead_t, head, n_seq, m_seq);
+		head[n_seq].head = x;
+		head[n_seq++].label = (char*)t;
 	}
-	for (i = 0; i < MP_MAX_LEVEL; ++i) {
+	for (i = 0; i < MP_LVL_MAX; ++i) {
 		if (lvl[i].m_str == 0) continue;
 		free(lvl[i].str);
-		lvl[i].l_str = lvl[i].m_str = 0;
+		lvl[i].l_str = lvl[i].m_str = 0, lvl[i].str = 0;
+		lvl[i].h0 = lvl[i].h1, lvl[i].h1 = 0;
 	}
 
 	kseq_destroy(ks);

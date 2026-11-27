@@ -252,23 +252,40 @@ void htb_prefetch_blob(const htb_map_t *h, uint64_t hash64)
 	htb_sub_prefetch_blob(s, hash64 >> h->bits);
 }
 
-uint32_t htb_get(const htb_map_t *h, uint32_t len, const uint8_t *blob, uint64_t hash64)
+uint32_t htb_get(const htb_map_t *h, uint32_t len, const void *ptr, uint64_t hash64)
 {
 	khint_t hash, k;
 	const htb_sub_t *s;
 	hash = hash64 >> h->bits;
 	s = &h->sub[hash64 & ((1<<h->bits) - 1)];
-	k = htb_sub_get(s, len, blob, hash);
+	k = htb_sub_get(s, len, (const uint8_t*)ptr, hash);
 	return htb_sub_get_id(s, k);
 }
 
-uint32_t htb_put(htb_map_t *h, uint32_t len, const uint8_t *blob, uint64_t hash64, int *absent)
+uint32_t htb_put(htb_map_t *h, uint32_t len, const void *ptr, uint64_t hash64, int *absent)
 {
 	khint_t hash, k;
 	htb_sub_t *s;
 	hash = hash64 >> h->bits;
 	s = &h->sub[hash64 & ((1<<h->bits) - 1)];
-	k = htb_sub_put(s, len, blob, hash, h->count, absent);
-	if (*absent > 0) h->count++;
+	k = htb_sub_put(s, len, (const uint8_t*)ptr, hash, h->count, absent);
+	if (*absent > 0) h->count++, h->len += len;
 	return htb_sub_get_id(s, k);
+}
+
+uint64_t htb_get_array(const htb_map_t *h, htb_uint8_p *a)
+{
+	khint_t i, k;
+	for (i = 0; i < 1<<h->bits; ++i) {
+		const htb_sub_t *s = &h->sub[i];
+		for (k = 0; k < 1U<<s->bits; ++k) {
+			uint32_t id;
+			uint8_t *p;
+			if (!__kh_used(s->used, k)) continue;
+			p = htb_chunk_offset2ptr(s->ch, s->keys[k].offset);
+			memcpy(&id, p, 4);
+			a[id] = p + 4;
+		}
+	}
+	return h->count;
 }

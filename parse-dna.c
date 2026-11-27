@@ -28,7 +28,7 @@ static inline uint64_t mp_pd_hash64(uint64_t x)
 
 static inline uint8_t mp_pd_comp0(uint8_t a)
 {
-	return a >= 1 && a <= 4? 5 - a : a;
+	return a < 4? 3 - a : a;
 }
 
 static inline uint64_t mp_pd_gap_hash0(uint8_t fa, uint8_t fb, const uint64_t *f)
@@ -54,7 +54,7 @@ static int32_t mp_pd_strand0(uint64_t len, const uint8_t *str)
 	return 0;
 }
 
-static void mp_pd_phrase0(mp_pd_buf_t *pd, const uint8_t *str, uint64_t st, uint64_t en, const uint64_t *f0, mp_lvl_t *l1)
+static void mp_pd_phrase0(mp_pd_buf_t *pd, const uint8_t *str, uint64_t st, uint64_t en, const uint64_t *f0, mp_lvlb_t *l1)
 {
 	uint64_t i, hash64;
 	int32_t strand;
@@ -102,7 +102,7 @@ static void mp_pd_phrase0(mp_pd_buf_t *pd, const uint8_t *str, uint64_t st, uint
 	l1->str[l1->l_str++] = id1 << 1 | (strand < 0);
 }
 
-void mp_pd_parse0(mp_pd_buf_t *pd, uint64_t len, const uint8_t *str, const uint64_t *f0, mp_lvl_t *l1)
+void mp_pd_parse0(mp_pd_buf_t *pd, uint64_t len, const uint8_t *str, const uint64_t *f0, mp_lvlb_t *l1)
 {
 	uint64_t i, i0 = 0;
 	l1->l_str = 0;
@@ -126,19 +126,19 @@ void mp_pd_parse0(mp_pd_buf_t *pd, uint64_t len, const uint8_t *str, const uint6
  * Level 1 or above *
  ********************/
 
-static inline const uint64_t *mp_pd_fptr(const mp_lvl_t *l0, uint64_t id0)
+static inline const uint64_t *mp_pd_fptr(const mp_lvlb_t *l0, uint64_t id0)
 {
 	uint64_t n0 = l0->h0? l0->h0->count : 0;
 	return id0>>1 < n0? &l0->f0[id0] : &l0->f1[id0 - (n0<<1)];
 }
 
-static inline uint32_t mp_pd_comp1(const mp_lvl_t *l0, mp_id_t a)
+static inline uint32_t mp_pd_comp1(const mp_lvlb_t *l0, mp_id_t a)
 {
 	const uint64_t *f = mp_pd_fptr(l0, a & ~(mp_id_t)1);
 	return f[0] == f[1]? a : a^1;
 }
 
-static inline uint64_t mp_pd_gap_hash1(const mp_lvl_t *l0, uint32_t a, uint32_t b)
+static inline uint64_t mp_pd_gap_hash1(const mp_lvlb_t *l0, uint32_t a, uint32_t b)
 {
 	uint64_t x[2];
 	uint64_t ffa = *mp_pd_fptr(l0, a);
@@ -152,7 +152,7 @@ static inline uint64_t mp_pd_gap_hash1(const mp_lvl_t *l0, uint32_t a, uint32_t 
 	return XXH3_64bits(x, 16);
 }
 
-static int mp_pd_strand1(const mp_lvl_t *l0, uint64_t len, const uint32_t *str)
+static int mp_pd_strand1(const mp_lvlb_t *l0, uint64_t len, const uint32_t *str)
 {
 	uint64_t j;
 	for (j = 0; j < (len + 1) >> 1; ++j) {
@@ -167,7 +167,7 @@ static int mp_pd_strand1(const mp_lvl_t *l0, uint64_t len, const uint32_t *str)
 	return 0;
 }
 
-static void mp_pd_phrase1(mp_pd_buf_t *pd, const mp_lvl_t *l0, uint64_t st, uint64_t en, mp_lvl_t *l1)
+static void mp_pd_phrase1(mp_pd_buf_t *pd, const mp_lvlb_t *l0, uint64_t st, uint64_t en, mp_lvlb_t *l1)
 {
 	uint64_t i, hash64;
 	int32_t strand;
@@ -215,7 +215,7 @@ static void mp_pd_phrase1(mp_pd_buf_t *pd, const mp_lvl_t *l0, uint64_t st, uint
 	l1->str[l1->l_str++] = id1 << 1 | (strand < 0);
 }
 
-int64_t mp_pd_parse1(mp_pd_buf_t *pd, const mp_lvl_t *l0, mp_lvl_t *l1)
+int64_t mp_pd_parse1(mp_pd_buf_t *pd, const mp_lvlb_t *l0, mp_lvlb_t *l1)
 {
 	uint64_t i, i0 = 0;
 	l1->l_str = 0;
@@ -240,14 +240,14 @@ int64_t mp_pd_parse1(mp_pd_buf_t *pd, const mp_lvl_t *l0, mp_lvl_t *l1)
  * All levels *
  **************/
 
-uint64_t mp_pd_parse(int32_t n_lvl, mp_lvl_t *lvl, uint64_t len, const uint8_t *str)
+uint64_t mp_pd_parse(int32_t n_lvl, mp_lvlb_t *lvl, uint64_t len, const uint8_t *str)
 {
 	mp_pd_buf_t pd;
-	uint64_t f0[6];
+	uint64_t f0[5];
 	int32_t i = 1;
 	if (len < 1) return (uint64_t)-1;
 	assert(n_lvl > 0);
-	mp_gen_fp0(6, f0);
+	mp_gen_fp0(5, f0);
 	memset(&pd, 0, sizeof(pd));
 	mp_pd_parse0(&pd, len, str, f0, &lvl[1]);
 	if (lvl[1].l_str > 1) {

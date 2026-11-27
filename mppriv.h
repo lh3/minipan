@@ -3,8 +3,9 @@
 
 #include "minipan.h"
 #include "bytesmap.h"
+#include "bpa.h"
 
-#define MP_MAX_LEVEL 64
+#define MP_LVL_MAX 64
 
 typedef struct {
 	const htb_map_t *h0;
@@ -14,13 +15,30 @@ typedef struct {
 	uint64_t *f1;
 	int64_t l_str, m_str;
 	uint32_t *str;
-} mp_lvl_t;
+} mp_lvlb_t;
+
+typedef struct {
+	bpa_t off;
+	bpa_t a;
+} mp_lvld_t;
+
+typedef struct {
+	char *label;
+	uint64_t head;
+} mp_strhead_t;
+
+typedef struct {
+	int32_t n_str, n_lvl;
+	mp_alphabet_t al;
+	mp_strhead_t *str;
+	mp_lvld_t lvl[MP_LVL_MAX];
+} mp_dyn_t;
 
 // in parse.c
 void mp_gen_fp0(uint32_t sz, uint64_t *f);
-void mp_level_init(int32_t n_lvl, mp_lvl_t *lvl);
+void mp_lvlb_init(int32_t n_lvl, mp_lvlb_t *lvl);
 
 // in parse-dna.c
-uint64_t mp_pd_parse(int32_t n_lvl, mp_lvl_t *lvl, uint64_t len, const uint8_t *str);
+uint64_t mp_pd_parse(int32_t n_lvl, mp_lvlb_t *lvl, uint64_t len, const uint8_t *str);
 
 #endif
