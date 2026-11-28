@@ -106,6 +106,7 @@ mp_build_t *mp_build_from_dyn(const mp_dyn_t *d)
 	mp_pd_buf_t pd;
 	memset(&pd, 0, sizeof(pd));
 	b = mp_build_init(d->at);
+	b->n_lvl = d->n_lvl;
 	for (i = 1; i < d->n_lvl; ++i)
 		b->lvl[i].h1 = htb_init(2, 20);
 	mp_build_d2b0(&pd, d, &b->lvl[1]);
@@ -176,6 +177,8 @@ mp_dyn_t *mp_dyn_from_build(mp_build_t *b) // b is destroy after the call
 		memcpy(&d->labels[l_labels], b->head[i].label, l + 1);
 		l_labels += l + 1;
 	}
+	htb_chunk_destroy(b->labels);
+	free(b->head);
 
 	mp_dyn_b2d1(&b->lvl[1], &d->lvl[1], 1, mp_alphabet_size[(int)b->at]);
 	n_id_prev = b->lvl[1].h0->count;

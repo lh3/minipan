@@ -51,10 +51,11 @@ int main_build0(int argc, char *argv[])
 		for (i = 0; i < ks->seq.l; ++i)
 			ks->seq.s[i] = kom_nt4_table[(uint8_t)ks->seq.s[i]];
 		x = mp_pd_parse(MP_LVL_MAX, b->lvl, ks->seq.l, (uint8_t*)ks->seq.s);
+		b->n_lvl = b->n_lvl > (x&0xff) + 1? b->n_lvl : (x&0xff) + 1;
 		mp_build_add_label(b, ks->name.s, x);
 		fprintf(stderr, "%s\t%d\n", ks->name.s, (int)x&0xff);
 	}
-	for (i = 0; i < MP_LVL_MAX; ++i)
+	for (i = 0; i < b->n_lvl; ++i)
 		b->lvl[i].h0 = b->lvl[i].h1, b->lvl[i].h1 = 0;
 	d = mp_dyn_from_build(b); // b is destroyed here
 	if (fn_out) mp_mpd_write(fn_out, d);
