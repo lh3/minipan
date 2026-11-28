@@ -41,18 +41,28 @@ struct mp_dyn_s {
 	char *labels;
 };
 
-// in parse.c
-void mp_gen_fp0(uint32_t sz, uint64_t *f);
-void mp_lvlb_init(int32_t n_lvl, mp_lvlb_t *lvl);
+struct mp_build_s {
+	int32_t n_str, m_str, n_lvl;
+	mp_alphabet_t at;
+	mp_strhead_t *head;
+	mp_lvlb_t lvl[MP_LVL_MAX];
+	htb_chunk_t *labels;
+};
 
-// in dynamic.c
-void mp_dyn_destroy(mp_dyn_t *d);
-mp_dyn_t *mp_dyn_b2d(mp_alphabet_t at, int32_t n_lvl, mp_lvlb_t *lvl, int32_t n_head, const mp_strhead_t *head);
-int32_t mp_dyn_d2b(const mp_dyn_t *d, mp_lvlb_t *lvl);
+// in parse.c
+void mp_gen_fp0(uint32_t sz, mp_fp_t *f);
 
 // in parse-dna.c
 uint64_t mp_pd_parse(int32_t n_lvl, mp_lvlb_t *lvl, uint64_t len, const uint8_t *str);
 void mp_pd_phrase0(mp_pd_buf_t *pd, const uint8_t *str, uint64_t st, uint64_t en, const uint64_t *f0, mp_lvlb_t *l1);
 void mp_pd_phrase1(mp_pd_buf_t *pd, const mp_lvlb_t *l0, uint64_t st, uint64_t en, mp_lvlb_t *l1);
+
+// in dynamic.c
+mp_build_t *mp_build_init(mp_alphabet_t at);
+void mp_build_destroy(mp_build_t *b);
+void mp_build_add_label(mp_build_t *b, const char *label, uint64_t head);
+mp_build_t *mp_build_from_dyn(const mp_dyn_t *d);
+mp_dyn_t *mp_dyn_from_build(mp_build_t *b); // b is destroy after the call
+void mp_dyn_destroy(mp_dyn_t *d);
 
 #endif

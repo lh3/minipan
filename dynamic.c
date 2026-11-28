@@ -4,88 +4,50 @@
 
 static int mp_alphabet_size[5] = { 0xffff, 5, 22, 255, 256 };
 
-void mp_dyn_destroy(mp_dyn_t *d)
+/************************
+ * Grammar construction *
+ ************************/
+
+mp_build_t *mp_build_init(mp_alphabet_t at)
+{
+	mp_build_t *b;
+	b = kom_calloc(mp_build_t, 1);
+	b->at = at;
+	b->labels = htb_chunk_init(18);
+	return b;
+}
+
+void mp_build_destroy(mp_build_t *b)
 {
 	int32_t i;
-	for (i = 0; i < d->n_lvl; ++i) {
-		free(d->lvl[i].off.a);
-		free(d->lvl[i].a.a);
+	htb_chunk_destroy(b->labels);
+	free(b->head);
+	for (i = 0; i < b->n_lvl; ++i) {
+		mp_lvlb_t *l = &b->lvl[i];
+		if (l->h0) htb_destroy((htb_map_t*)l->h0);
+		if (l->h1) htb_destroy(l->h1);
+		free((mp_fp_t*)l->f0);
+		free(l->f1);
 	}
-	free(d->labels);
-	free(d->head);
-	free(d);
 }
 
-static inline int mp_ceil_log2_u64(uint64_t n)
+void mp_build_add_label(mp_build_t *b, const char *label, uint64_t head)
 {
-	return n <= 1? 0 : 64 - __builtin_clzll(n - 1);
+	int32_t len = strlen(label);
+	uint64_t y = htb_chunk_alloc_offset(b->labels, len + 1);
+	uint8_t *t = htb_chunk_offset2ptr(b->labels, y);
+	mp_strhead_t *p;
+	memcpy(t, label, len + 1);
+	kom_grow(mp_strhead_t, b->head, b->n_str, b->m_str);
+	p = &b->head[b->n_str++];
+	p->head = head, p->label = (char*)t;
 }
 
-void mp_dyn_b2d1(const mp_lvlb_t *b, mp_lvld_t *d, int is0, uint64_t n_id)
-{
-	uint64_t i, off;
-	htb_uint8_p *a;
-	uint64_t tot = is0? b->h0->len : b->h0->len / 4;
-	bpa_init(&d->a, mp_ceil_log2_u64(n_id), tot);
-	bpa_init(&d->off, mp_ceil_log2_u64(tot + 1), b->h0->count + 1);
-	a = kom_calloc(htb_uint8_p, b->h0->count);
-	htb_get_array(b->h0, a);
-	for (i = 0, off = 0; i < b->h0->count; ++i) {
-		uint32_t j, len;
-		bpa_set0(&d->off, i, off);
-		memcpy(&len, a[i], 4);
-		if (is0) {
-			const uint8_t *p = a[i] + 4;
-			for (j = 0; j < len; ++j)
-				bpa_set0(&d->a, off++, p[j]);
-		} else {
-			const uint32_t *p = (const uint32_t*)a[i] + 1;
-			for (j = 0; j < len>>2; ++j)
-				bpa_set0(&d->a, off++, p[j]);
-		}
-	}
-	assert(off == tot);
-	bpa_set0(&d->off, i, off);
-	free(a);
-}
+/********************
+ * dynamic => build *
+ ********************/
 
-mp_dyn_t *mp_dyn_b2d(mp_alphabet_t at, int32_t n_lvl, mp_lvlb_t *lvl, int32_t n_str, const mp_strhead_t *head)
-{
-	mp_dyn_t *d;
-	uint64_t l_labels, n_id_prev;
-	int32_t i;
-
-	d = kom_calloc(mp_dyn_t, 1);
-	d->at = at;
-	d->l_labels = 0;
-
-	for (i = 0; i < n_str; ++i)
-		d->l_labels += strlen(head[i].label) + 1;
-	d->n_str = n_str;
-	d->head = kom_calloc(mp_strhead_t, n_str);
-	d->labels = kom_calloc(char, d->l_labels);
-	for (i = 0, l_labels = 0; i < n_str; ++i) {
-		int32_t l = strlen(head[i].label);
-		d->head[i].label = &d->labels[l_labels];
-		d->head[i].head = head[i].head;
-		memcpy(&d->labels[l_labels], head[i].label, l + 1);
-		l_labels += l + 1;
-	}
-
-	mp_dyn_b2d1(&lvl[1], &d->lvl[1], 1, mp_alphabet_size[(int)at]);
-	n_id_prev = lvl[1].h0->count;
-	htb_destroy((htb_map_t*)lvl[1].h0);
-	for (i = 2; i < n_lvl; ++i) {
-		if (lvl[i].h0 == 0 || lvl[i].h0->count == 0) break;
-		mp_dyn_b2d1(&lvl[i], &d->lvl[i], 0, n_id_prev << 1);
-		n_id_prev = lvl[i].h0->count;
-		htb_destroy((htb_map_t*)lvl[i].h0);
-	}
-	d->n_lvl = i;
-	return d;
-}
-
-static void mp_dyn_d2b0(mp_pd_buf_t *pd, const mp_dyn_t *d, mp_lvlb_t *l1)
+static void mp_build_d2b0(mp_pd_buf_t *pd, const mp_dyn_t *d, mp_lvlb_t *l1)
 {
 	const mp_lvld_t *l = &d->lvl[1];
 	uint64_t i, x0, max_len, n_phrase = l->off.sz - 1;
@@ -113,7 +75,7 @@ static void mp_dyn_d2b0(mp_pd_buf_t *pd, const mp_dyn_t *d, mp_lvlb_t *l1)
 	}
 }
 
-static void mp_dyn_d2b1(mp_pd_buf_t *pd, const mp_dyn_t *d, int32_t lvl, const mp_lvlb_t *l0, mp_lvlb_t *l1)
+static void mp_build_d2b1(mp_pd_buf_t *pd, const mp_dyn_t *d, int32_t lvl, const mp_lvlb_t *l0, mp_lvlb_t *l1)
 {
 	const mp_lvld_t *l = &d->lvl[lvl];
 	uint64_t i, x0, max_len, n_phrase = l->off.sz - 1;
@@ -137,15 +99,105 @@ static void mp_dyn_d2b1(mp_pd_buf_t *pd, const mp_dyn_t *d, int32_t lvl, const m
 	}
 }
 
-int32_t mp_dyn_d2b(const mp_dyn_t *d, mp_lvlb_t *lvl)
+mp_build_t *mp_build_from_dyn(const mp_dyn_t *d)
 {
+	mp_build_t *b;
 	int32_t i;
 	mp_pd_buf_t pd;
 	memset(&pd, 0, sizeof(pd));
-	mp_dyn_d2b0(&pd, d, &lvl[1]);
+	b = mp_build_init(d->at);
+	for (i = 1; i < d->n_lvl; ++i)
+		b->lvl[i].h1 = htb_init(2, 20);
+	mp_build_d2b0(&pd, d, &b->lvl[1]);
 	for (i = 2; i < d->n_lvl; ++i)
-		mp_dyn_d2b1(&pd, d, i, &lvl[i-1], &lvl[i]);
-	free(pd.str);
-	free(pd.buf);
-	return d->n_lvl;
+		mp_build_d2b1(&pd, d, i, &b->lvl[i-1], &b->lvl[i]);
+	for (i = 0; i < d->n_str; ++i)
+		mp_build_add_label(b, d->head[i].label, d->head[i].head);
+	free(pd.str); free(pd.buf);
+	return b;
+}
+
+/********************
+ * build => dynamic *
+ ********************/
+
+static inline int mp_ceil_log2_u64(uint64_t n)
+{
+	return n <= 1? 0 : 64 - __builtin_clzll(n - 1);
+}
+
+static void mp_dyn_b2d1(const mp_lvlb_t *b, mp_lvld_t *d, int is0, uint64_t n_id)
+{
+	uint64_t i, off;
+	htb_uint8_p *a;
+	uint64_t tot = is0? b->h0->len : b->h0->len / 4;
+	bpa_init(&d->a, mp_ceil_log2_u64(n_id), tot);
+	bpa_init(&d->off, mp_ceil_log2_u64(tot + 1), b->h0->count + 1);
+	a = kom_calloc(htb_uint8_p, b->h0->count);
+	htb_get_array(b->h0, a);
+	for (i = 0, off = 0; i < b->h0->count; ++i) {
+		uint32_t j, len;
+		bpa_set0(&d->off, i, off);
+		memcpy(&len, a[i], 4);
+		if (is0) {
+			const uint8_t *p = a[i] + 4;
+			for (j = 0; j < len; ++j)
+				bpa_set0(&d->a, off++, p[j]);
+		} else {
+			const uint32_t *p = (const uint32_t*)a[i] + 1;
+			for (j = 0; j < len>>2; ++j)
+				bpa_set0(&d->a, off++, p[j]);
+		}
+	}
+	assert(off == tot);
+	bpa_set0(&d->off, i, off);
+	free(a);
+}
+
+mp_dyn_t *mp_dyn_from_build(mp_build_t *b) // b is destroy after the call
+{
+	mp_dyn_t *d;
+	uint64_t l_labels, n_id_prev;
+	int32_t i;
+
+	d = kom_calloc(mp_dyn_t, 1);
+	d->at = b->at;
+	d->l_labels = 0;
+
+	for (i = 0; i < b->n_str; ++i)
+		d->l_labels += strlen(b->head[i].label) + 1;
+	d->n_str = b->n_str;
+	d->head = kom_calloc(mp_strhead_t, b->n_str);
+	d->labels = kom_calloc(char, d->l_labels);
+	for (i = 0, l_labels = 0; i < b->n_str; ++i) {
+		int32_t l = strlen(b->head[i].label);
+		d->head[i].label = &d->labels[l_labels];
+		d->head[i].head = b->head[i].head;
+		memcpy(&d->labels[l_labels], b->head[i].label, l + 1);
+		l_labels += l + 1;
+	}
+
+	mp_dyn_b2d1(&b->lvl[1], &d->lvl[1], 1, mp_alphabet_size[(int)b->at]);
+	n_id_prev = b->lvl[1].h0->count;
+	htb_destroy((htb_map_t*)b->lvl[1].h0);
+	for (i = 2; i < b->n_lvl; ++i) {
+		if (b->lvl[i].h0 == 0 || b->lvl[i].h0->count == 0) break;
+		mp_dyn_b2d1(&b->lvl[i], &d->lvl[i], 0, n_id_prev << 1);
+		n_id_prev = b->lvl[i].h0->count;
+		htb_destroy((htb_map_t*)b->lvl[i].h0);
+	}
+	d->n_lvl = i;
+	return d;
+}
+
+void mp_dyn_destroy(mp_dyn_t *d)
+{
+	int32_t i;
+	for (i = 0; i < d->n_lvl; ++i) {
+		free(d->lvl[i].off.a);
+		free(d->lvl[i].a.a);
+	}
+	free(d->labels);
+	free(d->head);
+	free(d);
 }

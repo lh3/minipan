@@ -12,14 +12,13 @@ KSEQ_INIT(gzFile, gzread)
 int main_build0(int argc, char *argv[])
 {
 	int c;
-	int64_t i, n_seq = 0, m_seq = 0;
-	mp_strhead_t *head = 0;
+	int64_t i;
 	ketopt_t o = KETOPT_INIT;
 	gzFile fp;
 	kseq_t *ks;
-	mp_lvlb_t lvl[MP_LVL_MAX];
-	htb_chunk_t *name = 0;
+	mp_build_t *b;
 	mp_dyn_t *d;
+	mp_alphabet_t at = MP_AT_NT;
 	char *fn_out = 0, *fn_in = 0;
 
 	while ((c = ketopt(&o, argc, argv, 1, "o:i:", 0)) >= 0) {
@@ -38,41 +37,26 @@ int main_build0(int argc, char *argv[])
 	assert(fp);
 	ks = kseq_init(fp);
 
-	mp_lvlb_init(MP_LVL_MAX, lvl);
-	name = htb_chunk_init(20);
 	if (fn_in) {
 		d = mp_mpd_read(fn_in);
 		assert(d); // TODO: make it a proper check
-		mp_dyn_d2b(d, lvl);
-		for (i = 0; i < d->n_str; ++i) {
-			int32_t l = strlen(d->head[i].label);
-			uint64_t y = htb_chunk_alloc_offset(name, l + 1);
-			uint8_t *t = htb_chunk_offset2ptr(name, y);
-			memcpy(t, d->head[i].label, l + 1);
-			kom_grow(mp_strhead_t, head, n_seq, m_seq);
-			head[n_seq].head = d->head[i].head;
-			head[n_seq++].label = (char*)t;
-		}
+		b = mp_build_from_dyn(d);
 		mp_dyn_destroy(d);
+	} else {
+		b = mp_build_init(at);
 	}
 	while (kseq_read(ks) >= 0) {
-		uint64_t x, y;
-		uint8_t *t;
+		uint64_t x;
 		if (ks->seq.l == 0) continue;
 		for (i = 0; i < ks->seq.l; ++i)
 			ks->seq.s[i] = kom_nt4_table[(uint8_t)ks->seq.s[i]];
-		x = mp_pd_parse(MP_LVL_MAX, lvl, ks->seq.l, (uint8_t*)ks->seq.s);
+		x = mp_pd_parse(MP_LVL_MAX, b->lvl, ks->seq.l, (uint8_t*)ks->seq.s);
+		mp_build_add_label(b, ks->name.s, x);
 		fprintf(stderr, "%s\t%d\n", ks->name.s, (int)x&0xff);
-		y = htb_chunk_alloc_offset(name, ks->name.l + 1);
-		t = htb_chunk_offset2ptr(name, y);
-		memcpy(t, ks->name.s, ks->name.l + 1);
-		kom_grow(mp_strhead_t, head, n_seq, m_seq);
-		head[n_seq].head = x;
-		head[n_seq++].label = (char*)t;
 	}
-	for (i = 0; i < MP_LVL_MAX; ++i) lvl[i].h0 = lvl[i].h1, lvl[i].h1 = 0;
-	d = mp_dyn_b2d(MP_AT_NT, MP_LVL_MAX, lvl, n_seq, head);
-	htb_chunk_destroy(name);
+	for (i = 0; i < MP_LVL_MAX; ++i)
+		b->lvl[i].h0 = b->lvl[i].h1, b->lvl[i].h1 = 0;
+	d = mp_dyn_from_build(b); // b is destroyed here
 	if (fn_out) mp_mpd_write(fn_out, d);
 
 	kseq_destroy(ks);

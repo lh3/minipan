@@ -99,6 +99,7 @@ void mp_pd_parse0(mp_pd_buf_t *pd, uint64_t len, const uint8_t *str, const uint6
 {
 	uint64_t i, i0 = 0;
 	pd->l_str = 0;
+	if (l1->h1 == 0) l1->h1 = htb_init(2, 20);
 	if (len >= 4) {
 		uint64_t h[3];
 		h[1] = mp_pd_gap_hash0(str[0], str[1], f0);
@@ -213,6 +214,7 @@ int64_t mp_pd_parse1(mp_pd_buf_t *pd, const mp_lvlb_t *l0, mp_lvlb_t *l1)
 	uint64_t i, i0 = 0;
 	int64_t l_str0 = pd->l_str;
 	pd->l_str = 0;
+	if (l1->h1 == 0) l1->h1 = htb_init(2, 20);
 	if (l_str0 >= 4) {
 		uint64_t h[3];
 		h[1] = mp_pd_gap_hash1(l0, pd->str[0], pd->str[1]);
