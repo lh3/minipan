@@ -20,13 +20,17 @@ int main_build0(int argc, char *argv[])
 	mp_lvlb_t lvl[MP_LVL_MAX];
 	htb_chunk_t *name = 0;
 	mp_dyn_t *d;
-	char *fn_out = 0;
+	char *fn_out = 0, *fn_in = 0;
 
-	while ((c = ketopt(&o, argc, argv, 1, "o:", 0)) >= 0) {
+	while ((c = ketopt(&o, argc, argv, 1, "o:i:", 0)) >= 0) {
 		if (c == 'o') fn_out = o.arg;
+		else if (c == 'i') fn_in = o.arg;
 	}
 	if (o.ind == argc) {
-		fprintf(stderr, "Usage: minipan build0 [-o FILE] <in.fa>\n");
+		fprintf(stderr, "Usage: minipan build0 [options] <in.fa>\n");
+		fprintf(stderr, "Options:\n");
+		fprintf(stderr, "  -i FILE      input MPD archive []\n");
+		fprintf(stderr, "  -o FILE      output MPD archive []\n");
 		return 1;
 	}
 
@@ -36,6 +40,21 @@ int main_build0(int argc, char *argv[])
 
 	mp_lvlb_init(MP_LVL_MAX, lvl);
 	name = htb_chunk_init(20);
+	if (fn_in) {
+		d = mp_mpd_read(fn_in);
+		assert(d); // TODO: make it a proper check
+		mp_dyn_d2b(d, lvl);
+		for (i = 0; i < d->n_str; ++i) {
+			int32_t l = strlen(d->head[i].label);
+			uint64_t y = htb_chunk_alloc_offset(name, l + 1);
+			uint8_t *t = htb_chunk_offset2ptr(name, y);
+			memcpy(t, d->head[i].label, l + 1);
+			kom_grow(mp_strhead_t, head, n_seq, m_seq);
+			head[n_seq].head = d->head[i].head;
+			head[n_seq++].label = (char*)t;
+		}
+		mp_dyn_destroy(d);
+	}
 	while (kseq_read(ks) >= 0) {
 		uint64_t x, y;
 		uint8_t *t;

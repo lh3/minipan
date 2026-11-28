@@ -17,9 +17,9 @@ typedef struct {
 typedef struct {
 	const htb_map_t *h0;
 	htb_map_t *h1;
-	const uint64_t *f0;
+	const mp_fp_t *f0;
 	uint64_t m_f1;
-	uint64_t *f1;
+	mp_fp_t *f1;
 } mp_lvlb_t;
 
 typedef struct {
@@ -44,9 +44,15 @@ struct mp_dyn_s {
 // in parse.c
 void mp_gen_fp0(uint32_t sz, uint64_t *f);
 void mp_lvlb_init(int32_t n_lvl, mp_lvlb_t *lvl);
+
+// in dynamic.c
+void mp_dyn_destroy(mp_dyn_t *d);
 mp_dyn_t *mp_dyn_b2d(mp_alphabet_t at, int32_t n_lvl, mp_lvlb_t *lvl, int32_t n_head, const mp_strhead_t *head);
+int32_t mp_dyn_d2b(const mp_dyn_t *d, mp_lvlb_t *lvl);
 
 // in parse-dna.c
 uint64_t mp_pd_parse(int32_t n_lvl, mp_lvlb_t *lvl, uint64_t len, const uint8_t *str);
+void mp_pd_phrase0(mp_pd_buf_t *pd, const uint8_t *str, uint64_t st, uint64_t en, const uint64_t *f0, mp_lvlb_t *l1);
+void mp_pd_phrase1(mp_pd_buf_t *pd, const mp_lvlb_t *l0, uint64_t st, uint64_t en, mp_lvlb_t *l1);
 
 #endif

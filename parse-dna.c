@@ -47,7 +47,7 @@ static int32_t mp_pd_strand0(uint64_t len, const uint8_t *str)
 	return 0;
 }
 
-static void mp_pd_phrase0(mp_pd_buf_t *pd, const uint8_t *str, uint64_t st, uint64_t en, const uint64_t *f0, mp_lvlb_t *l1)
+void mp_pd_phrase0(mp_pd_buf_t *pd, const uint8_t *str, uint64_t st, uint64_t en, const uint64_t *f0, mp_lvlb_t *l1)
 {
 	uint64_t i, hash64;
 	int32_t strand;
@@ -160,7 +160,7 @@ static int mp_pd_strand1(const mp_lvlb_t *l0, uint64_t len, const uint32_t *str)
 	return 0;
 }
 
-static void mp_pd_phrase1(mp_pd_buf_t *pd, const mp_lvlb_t *l0, uint64_t st, uint64_t en, mp_lvlb_t *l1)
+void mp_pd_phrase1(mp_pd_buf_t *pd, const mp_lvlb_t *l0, uint64_t st, uint64_t en, mp_lvlb_t *l1)
 {
 	uint64_t i, hash64;
 	int32_t strand;
