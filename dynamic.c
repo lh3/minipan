@@ -290,21 +290,22 @@ static void mp_dyn_extact_nt_recur(const mp_dyn_t *d, int32_t l, mp_id_t id1, in
 {
 	const mp_lvld_t *l0 = &d->lvl[l-1], *l1 = &d->lvl[l];
 	int64_t i, k, is, ie;
+	//fprintf(stderr, "[%d:%d] %ld:%ld,%c\n", l, id1, (long)st, (long)en, "+-"[rev]);
 	is = bpa_get(&l1->off, id1);
 	ie = bpa_get(&l1->off, id1 + 1);
 	if (l == 1) {
 		assert(en <= ie - is);
 		if (!rev) {
-			for (i = st, k = 0; i < en; ++i)
-				str[k++] = bpa_get(&l1->a, is + i);
+			for (i = is + st, k = 0; k < en - st; ++i)
+				str[k++] = bpa_get(&l1->a, i);
 		} else {
-			for (i = en - 1, k = 0; i >= st; --i)
-				str[k++] = mp_pd_comp0(bpa_get(&l1->a, is + i));
+			for (i = ie - st - 1, k = 0; k < en - st; --i)
+				str[k++] = mp_pd_comp0(bpa_get(&l1->a, i));
 		}
 	} else {
 		int64_t st1 = !rev? is : ie - 1;
 		int64_t en1 = !rev? ie : is - 1;
-		int64_t step = !rev? 1 : -1;
+		int64_t step = !rev? 1 : -1, off = 0;
 		for (i = st1, k = 0; i != en1; i += step) { // this assumes: 0 <= st < en <= bpa_get(&l1->len, id1)
 			uint64_t idr0 = bpa_get(&l1->a, i); // id0 << 1 | strand
 			int64_t id0 = idr0 >> 1;
@@ -312,12 +313,13 @@ static void mp_dyn_extact_nt_recur(const mp_dyn_t *d, int32_t l, mp_id_t id1, in
 			if (k + len0 > st) {
 				int64_t st2 = k > st? k : st;
 				int64_t en2 = k + len0 < en? k + len0 : en;
-				mp_dyn_extact_nt_recur(d, l - 1, id0, st2 - k, en2 - k, (idr0&1) ^ !!rev, str);
-				str += en1 - st1;
+				mp_dyn_extact_nt_recur(d, l - 1, id0, st2 - k, en2 - k, (idr0&1) ^ !!rev, &str[off]);
+				off += en2 - st2;
 				if (k + len0 >= en) break;
 			}
 			k += len0;
 		}
+		assert(off == en - st);
 	}
 }
 

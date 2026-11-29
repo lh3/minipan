@@ -70,7 +70,7 @@ int main_extract(int argc, char *argv[])
 		if (str_idx >= 0) {
 			int64_t i;
 			uint8_t *str;
-			str = kom_malloc(uint8_t, en - st + 1);
+			str = kom_calloc(uint8_t, en - st + 1);
 			len = mp_dyn_extract_nt(d, str_idx, st, en, rev, str);
 			for (i = 0; i < len; ++i)
 				str[i] = "ACGTN"[str[i]];
