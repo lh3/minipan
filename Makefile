@@ -46,7 +46,7 @@ depend:
 
 build.o: mppriv.h minipan.h bytesmap.h bpa.h kommon.h ketopt.h kseq.h
 bytesmap.o: bytesmap.h kommon.h
-dynamic.o: mppriv.h minipan.h bytesmap.h bpa.h kommon.h
+dynamic.o: mppriv.h minipan.h bytesmap.h bpa.h kommon.h khashl.h
 format.o: mppriv.h minipan.h bytesmap.h bpa.h kommon.h
 kommon.o: kommon.h
 kthread.o: kthread.h

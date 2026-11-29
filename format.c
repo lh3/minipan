@@ -92,5 +92,6 @@ mp_dyn_t *mp_mpd_read(const char *fn)
 		fread(l->len.a, 8, bpa_n64(z&0xff, z>>8), fp);
 	}
 	fclose(fp);
+	mp_dyn_index_label(d);
 	return d;
 }

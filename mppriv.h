@@ -39,7 +39,8 @@ struct mp_dyn_s {
 	mp_alphabet_t at;
 	mp_strhead_t *head;
 	mp_lvld_t lvl[MP_LVL_MAX];
-	char *labels;
+	char *labels; // concatenated string labels, separated by NULL
+	void *h; // hash table for string label query
 };
 
 struct mp_build_s {
@@ -65,6 +66,7 @@ void mp_build_add_label(mp_build_t *b, const char *label, uint64_t head);
 mp_build_t *mp_build_from_dyn(const mp_dyn_t *d);
 mp_dyn_t *mp_dyn_from_build(mp_build_t *b); // b is destroy after the call
 void mp_dyn_infer_len(mp_dyn_t *d); // assuming lvl[].off and lvl[].a are set
+int32_t mp_dyn_index_label(mp_dyn_t *d);
 void mp_dyn_destroy(mp_dyn_t *d);
 
 static inline uint8_t mp_pd_comp0(uint8_t a)

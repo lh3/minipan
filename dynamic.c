@@ -1,6 +1,9 @@
 #include <assert.h>
+#include <stdio.h>
 #include "mppriv.h"
 #include "kommon.h"
+#include "khashl.h"
+KHASHL_MAP_INIT(KH_LOCAL, mp_strmap_t, mp_strmap, const char*, int32_t, kh_hash_str, kh_eq_str)
 
 static int mp_alphabet_size[5] = { 0xffff, 5, 22, 255, 256 };
 
@@ -122,6 +125,22 @@ mp_build_t *mp_build_from_dyn(const mp_dyn_t *d)
  * build => dynamic *
  ********************/
 
+int32_t mp_dyn_index_label(mp_dyn_t *d)
+{
+	mp_strmap_t *h;
+	int32_t i, n_dup = 0;
+	if (d->h) mp_strmap_destroy(d->h); // this requires d->h must be allocated from mp_strmap_init()
+	h = mp_strmap_init();
+	for (i = 0; i < d->n_str; ++i) {
+		int absent;
+		khint_t k = mp_strmap_put(h, d->head[i].label, &absent);
+		if (!absent) ++n_dup;
+		else kh_val(h, k) = i;
+	}
+	d->h = h;
+	return n_dup;
+}
+
 static void mp_dyn_b2d1(const mp_lvlb_t *b, mp_lvld_t *d, int is0, uint64_t n_id)
 {
 	uint64_t i, off;
@@ -154,7 +173,7 @@ mp_dyn_t *mp_dyn_from_build(mp_build_t *b) // b is destroy after the call
 {
 	mp_dyn_t *d;
 	uint64_t l_labels, n_id_prev;
-	int32_t i;
+	int32_t i, n_dup;
 
 	d = kom_calloc(mp_dyn_t, 1);
 	d->at = b->at;
@@ -193,6 +212,9 @@ mp_dyn_t *mp_dyn_from_build(mp_build_t *b) // b is destroy after the call
 	d->n_lvl = i;
 	free(b);
 	mp_dyn_infer_len(d);
+	n_dup = mp_dyn_index_label(d);
+	if (kom_verbose >= 2 && n_dup != 0)
+		fprintf(stderr, "[W::%s] duplicated string names; only the first is recognized\n", __func__);
 	return d;
 }
 
@@ -303,6 +325,13 @@ static void mp_dyn_extact_nt_recur(const mp_dyn_t *d, int32_t l, mp_id_t id1, in
 int64_t mp_dyn_len(const mp_dyn_t *d, int32_t i)
 {
 	return i < 0 || i >= d->n_str? -1 : bpa_get(&d->lvl[d->head[i].head&0xff].len, d->head[i].head>>8);
+}
+
+int32_t mp_dyn_label2idx(const mp_dyn_t *d, const char *label)
+{
+	mp_strmap_t *h = (mp_strmap_t*)d->h;
+	khint_t k = mp_strmap_get(h, label);
+	return k == kh_end(h)? -1 : kh_val(h, k);
 }
 
 int64_t mp_dyn_extract_nt(const mp_dyn_t *d, int32_t str_idx, int64_t st, int64_t en, int rev, uint8_t *str) // str[] enough to hold en-st
