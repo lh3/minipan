@@ -65,10 +65,20 @@ int main_extract(int argc, char *argv[])
 	}
 	for (i = o.ind + 1; i < argc; ++i) {
 		int32_t str_idx, rev;
-		int64_t st, en;
+		int64_t st, en, len;
 		str_idx = mp_dyn_parse_reg(d, argv[i], &st, &en, &rev);
 		if (str_idx >= 0) {
-			fprintf(stderr, "%d\t%ld\t%ld\t%c\n", str_idx, (long)st, (long)en, "+-"[rev]);
+			int64_t i;
+			uint8_t *str;
+			str = kom_malloc(uint8_t, en - st + 1);
+			len = mp_dyn_extract_nt(d, str_idx, st, en, rev, str);
+			for (i = 0; i < len; ++i)
+				str[i] = "ACGTN"[str[i]];
+			if (!rev) printf(">%s:%ld-%ld\n", d->head[str_idx].label, (long)st + 1, (long)en);
+			else printf(">%s:%ld-%ld\n", d->head[str_idx].label, (long)en, (long)st + 1);
+			fwrite(str, 1, len, stdout);
+			fputc('\n', stdout);
+			free(str);
 		} else if (kom_verbose >= 1) {
 			fprintf(stderr, "[E::%s] failed to parse region '%s'; skipped\n", __func__, argv[i]);
 		}
