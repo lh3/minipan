@@ -1,7 +1,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include "minipan.h"
+#include "mppriv.h"
 #include "kommon.h"
 #include "ketopt.h"
 
@@ -49,5 +49,29 @@ int main(int argc, char *argv[])
 
 int main_extract(int argc, char *argv[])
 {
+	ketopt_t o = KETOPT_INIT;
+	int i, c;
+	mp_dyn_t *d;
+	while ((c = ketopt(&o, argc, argv, 1, "", 0)) >= 0) {
+	}
+	if (argc - o.ind < 2) {
+		fprintf(stderr, "Usage: minipan %s <index.mpd> <reg> [...]\n", argv[0]);
+		return 1;
+	}
+	d = mp_mpd_read(argv[o.ind]);
+	if (d == 0) {
+		fprintf(stderr, "[E::%s] failed to open MPD file '%s'\n", __func__, argv[o.ind]);
+		return 1;
+	}
+	for (i = o.ind + 1; i < argc; ++i) {
+		int32_t str_idx, rev;
+		int64_t st, en;
+		str_idx = mp_dyn_parse_reg(d, argv[i], &st, &en, &rev);
+		if (str_idx >= 0) {
+			fprintf(stderr, "%d\t%ld\t%ld\t%c\n", str_idx, (long)st, (long)en, "+-"[rev]);
+		} else if (kom_verbose >= 1) {
+			fprintf(stderr, "[E::%s] failed to parse region '%s'; skipped\n", __func__, argv[i]);
+		}
+	}
 	return 0;
 }

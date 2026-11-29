@@ -7,11 +7,15 @@ int32_t mp_dyn_parse_reg(const mp_dyn_t *d, const char *s, int64_t *st, int64_t 
 	int32_t str_idx, i, k, n_hyphen = 0, i_hyphen = -1;
 	int64_t len, tmp;
 	char buf[44], *buf0, *p;
+
+	// check if s[] is already a label
 	str_idx = mp_dyn_label2idx(d, s);
 	if (str_idx >= 0) {
 		*st = 0, *en = mp_dyn_len(d, str_idx), *rev = 0;
 		return str_idx;
 	}
+
+	// parse one or two position(s)
 	len = strlen(s);
 	for (i = len - 1, k = 0; i >= 0 && k < 44; --i) {
 		if (s[i] == ',') continue;
@@ -27,12 +31,16 @@ int32_t mp_dyn_parse_reg(const mp_dyn_t *d, const char *s, int64_t *st, int64_t 
 	*st = strtol(buf, &p, 10); // *st is 1-based
 	if (*st <= 0) return -1;
 	*en = n_hyphen == 1? strtol(p + 1, &p, 10) : -1;
+
+	// check if label is present
 	buf0 = kom_calloc(char, i + 1);
 	strncpy(buf0, s, i);
 	buf0[i] = 0;
 	str_idx = mp_dyn_label2idx(d, buf0);
 	free(buf0);
 	if (str_idx < 0) return -1;
+
+	// adjust *st and *en; set *rev
 	len = mp_dyn_len(d, str_idx);
 	if (*st > len) return -1;
 	if (*en < 0) *en = len;
