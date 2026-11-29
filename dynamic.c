@@ -122,11 +122,6 @@ mp_build_t *mp_build_from_dyn(const mp_dyn_t *d)
  * build => dynamic *
  ********************/
 
-static inline int mp_ceil_log2_u64(uint64_t n)
-{
-	return n <= 1? 0 : 64 - __builtin_clzll(n - 1);
-}
-
 static void mp_dyn_b2d1(const mp_lvlb_t *b, mp_lvld_t *d, int is0, uint64_t n_id)
 {
 	uint64_t i, off;
@@ -180,6 +175,12 @@ mp_dyn_t *mp_dyn_from_build(mp_build_t *b) // b is destroy after the call
 	htb_chunk_destroy(b->labels);
 	free(b->head);
 
+	for (i = 0; i < b->n_lvl; ++i) {
+		free((void*)b->lvl[i].f0);
+		free(b->lvl[i].f1);
+		if (b->lvl[i].h1) htb_destroy(b->lvl[i].h1);
+	}
+
 	mp_dyn_b2d1(&b->lvl[1], &d->lvl[1], 1, mp_alphabet_size[(int)b->at]);
 	n_id_prev = b->lvl[1].h0->count;
 	htb_destroy((htb_map_t*)b->lvl[1].h0);
@@ -190,6 +191,7 @@ mp_dyn_t *mp_dyn_from_build(mp_build_t *b) // b is destroy after the call
 		htb_destroy((htb_map_t*)b->lvl[i].h0);
 	}
 	d->n_lvl = i;
+	free(b);
 	return d;
 }
 
@@ -199,8 +201,60 @@ void mp_dyn_destroy(mp_dyn_t *d)
 	for (i = 0; i < d->n_lvl; ++i) {
 		free(d->lvl[i].off.a);
 		free(d->lvl[i].a.a);
+		free(d->lvl[i].len.a);
 	}
 	free(d->labels);
 	free(d->head);
 	free(d);
+}
+
+/***********************
+ * Infer phrase length *
+ ***********************/
+
+static void mp_dyn_infer_len0(mp_lvld_t *l)
+{
+	uint64_t i, max_len, x0, n_phrase = l->off.sz - 1;
+	for (i = 0, x0 = 0, max_len = 0; i < n_phrase; ++i) {
+		uint64_t x = bpa_get(&l->off, i + 1);
+		max_len = max_len > x - x0? max_len : x - x0;
+		x0 = x;
+	}
+	bpa_init(&l->len, mp_ceil_log2_u64(max_len + 1), n_phrase);
+	for (i = 0, x0 = 0; i < n_phrase; ++i) {
+		uint64_t x = bpa_get(&l->off, i + 1);
+		bpa_set0(&l->len, i, x - x0);
+		x0 = x;
+	}
+}
+
+static void mp_dyn_infer_len1(const mp_lvld_t *l0, mp_lvld_t *l1)
+{
+	uint64_t i, n_phrase = l1->off.sz - 1, st, *len, max_len;
+	len = kom_calloc(uint64_t, n_phrase);
+	for (i = 0, st = 0, max_len = 0; i < n_phrase; ++i) {
+		uint64_t j, len1, en = bpa_get(&l1->off, i + 1);
+		for (j = st, len1 = 0; j < en; ++j) {
+			uint64_t id0 = bpa_get(&l1->a, j) >> 1;
+			uint64_t len0 = bpa_get(&l0->len, id0);
+			len1 += len0;
+		}
+		len[i] = len1;
+		max_len = max_len > len1? max_len : len1;
+		st = en;
+	}
+	bpa_init(&l1->len, mp_ceil_log2_u64(max_len + 1), n_phrase);
+	for (i = 0; i < n_phrase; ++i)
+		bpa_set0(&l1->len, i, len[i]);
+	free(len);
+}
+
+void mp_dyn_infer_len(mp_dyn_t *d) // assuming lvl[].off and lvl[].a are set
+{
+	int32_t i;
+	mp_dyn_infer_len0(&d->lvl[1]);
+	for (i = 2; i < d->n_lvl; ++i) {
+		if (d->lvl[i].off.sz == 0) break;
+		mp_dyn_infer_len1(&d->lvl[i-1], &d->lvl[i]);
+	}
 }

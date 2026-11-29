@@ -25,6 +25,7 @@ typedef struct {
 typedef struct {
 	bpa_t off;
 	bpa_t a;
+	bpa_t len;
 } mp_lvld_t;
 
 typedef struct {
@@ -63,6 +64,12 @@ void mp_build_destroy(mp_build_t *b);
 void mp_build_add_label(mp_build_t *b, const char *label, uint64_t head);
 mp_build_t *mp_build_from_dyn(const mp_dyn_t *d);
 mp_dyn_t *mp_dyn_from_build(mp_build_t *b); // b is destroy after the call
+void mp_dyn_infer_len(mp_dyn_t *d); // assuming lvl[].off and lvl[].a are set
 void mp_dyn_destroy(mp_dyn_t *d);
+
+static inline int mp_ceil_log2_u64(uint64_t n)
+{
+	return n <= 1? 0 : 64 - __builtin_clzll(n - 1);
+}
 
 #endif
