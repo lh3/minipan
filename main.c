@@ -3,6 +3,7 @@
 #include <string.h>
 #include "minipan.h"
 #include "kommon.h"
+#include "ketopt.h"
 
 int main_build(int argc, char *argv[]);
 int main_build0(int argc, char *argv[]);

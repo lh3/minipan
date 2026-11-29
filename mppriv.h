@@ -69,6 +69,11 @@ void mp_dyn_infer_len(mp_dyn_t *d); // assuming lvl[].off and lvl[].a are set
 int32_t mp_dyn_index_label(mp_dyn_t *d);
 void mp_dyn_destroy(mp_dyn_t *d);
 
+// in misc.c
+int32_t mp_dyn_parse_reg(const mp_dyn_t *d, const char *s, int64_t *st, int64_t *en, int *rev);
+
+// auxiliary small functions
+
 static inline uint8_t mp_pd_comp0(uint8_t a)
 {
 	return a < 4? 3 - a : a;
