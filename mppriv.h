@@ -67,6 +67,11 @@ mp_dyn_t *mp_dyn_from_build(mp_build_t *b); // b is destroy after the call
 void mp_dyn_infer_len(mp_dyn_t *d); // assuming lvl[].off and lvl[].a are set
 void mp_dyn_destroy(mp_dyn_t *d);
 
+static inline uint8_t mp_pd_comp0(uint8_t a)
+{
+	return a < 4? 3 - a : a;
+}
+
 static inline int mp_ceil_log2_u64(uint64_t n)
 {
 	return n <= 1? 0 : 64 - __builtin_clzll(n - 1);

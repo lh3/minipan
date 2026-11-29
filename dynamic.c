@@ -259,3 +259,61 @@ void mp_dyn_infer_len(mp_dyn_t *d) // assuming lvl[].off and lvl[].a are set
 		mp_dyn_infer_len1(&d->lvl[i-1], &d->lvl[i]);
 	}
 }
+
+/**********************
+ * Extract substrings *
+ **********************/
+
+static void mp_dyn_extact_nt_recur(const mp_dyn_t *d, int32_t l, mp_id_t id1, int64_t st, int64_t en, int rev, uint8_t *str)
+{
+	const mp_lvld_t *l0 = &d->lvl[l-1], *l1 = &d->lvl[l];
+	int64_t i, k, is, ie;
+	is = bpa_get(&l1->off, id1);
+	ie = bpa_get(&l1->off, id1 + 1);
+	rev = !!rev; // make sure rev is either 0 or 1
+	if (l == 1) {
+		assert(en <= ie - is);
+		if (!rev) {
+			for (i = st, k = 0; i < en; ++i)
+				str[k++] = bpa_get(&l1->a, is + i);
+		} else {
+			for (i = en - 1, k = 0; i >= st; --i)
+				str[k++] = mp_pd_comp0(bpa_get(&l1->a, is + i));
+		}
+	} else {
+		int64_t st1 = !rev? is : ie - 1;
+		int64_t en1 = !rev? ie : is - 1;
+		int64_t step = !rev? 1 : -1;
+		for (i = st1, k = 0; i != en1; i += step) { // this assumes: 0 <= st < en <= bpa_get(&l1->len, id1)
+			uint64_t idr0 = bpa_get(&l1->a, i); // id0 << 1 | strand
+			int64_t id0 = idr0 >> 1;
+			int64_t len0 = bpa_get(&l0->len, id0);
+			if (k + len0 > st) {
+				int64_t st2 = k > st? k : st;
+				int64_t en2 = k + len0 < en? k + len0 : en;
+				mp_dyn_extact_nt_recur(d, l - 1, id0, st2 - k, en2 - k, (idr0&1) ^ rev, str);
+				str += en1 - st1;
+				if (k + len0 >= en) break;
+			}
+			k += len0;
+		}
+	}
+}
+
+int64_t mp_dyn_len(const mp_dyn_t *d, int32_t i)
+{
+	return i < 0 || i >= d->n_str? -1 : bpa_get(&d->lvl[d->head[i].head&0xff].len, d->head[i].head>>8);
+}
+
+int64_t mp_dyn_extract_nt(const mp_dyn_t *d, int32_t str_idx, int64_t st, int64_t en, int rev, uint8_t *str) // str[] enough to hold en-st
+{
+	int64_t len;
+	uint64_t head;
+	if (str_idx < 0 || str_idx >= d->n_str) return -1;
+	len = mp_dyn_len(d, str_idx);
+	st = st > 0? st : 0;
+	en = en < len? en : len;
+	head = d->head[str_idx].head;
+	mp_dyn_extact_nt_recur(d, head&0xff, head>>8, st, en, rev, str);
+	return en - st;
+}

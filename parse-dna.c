@@ -19,11 +19,6 @@ static inline uint64_t mp_pd_hash64(uint64_t x)
  * Level 0 *
  ***********/
 
-static inline uint8_t mp_pd_comp0(uint8_t a)
-{
-	return a < 4? 3 - a : a;
-}
-
 static inline uint64_t mp_pd_gap_hash0(uint8_t fa, uint8_t fb, const uint64_t *f)
 {
 	uint8_t ra = mp_pd_comp0(fa);

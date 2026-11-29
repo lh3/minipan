@@ -20,6 +20,10 @@ typedef struct mp_dyn_s mp_dyn_t;
 extern "C" {
 #endif
 
+// in dynamic.c
+int64_t mp_dyn_len(const mp_dyn_t *d, int32_t i);
+int64_t mp_dyn_extract_nt(const mp_dyn_t *d, int32_t str_idx, int64_t st, int64_t en, int rev, uint8_t *str); // str[] enough to hold en-st
+
 // in format.c
 int32_t mp_mpd_write(const char *fn, const mp_dyn_t *d);
 mp_dyn_t *mp_mpd_read(const char *fn);
