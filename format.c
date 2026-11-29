@@ -35,10 +35,13 @@ int32_t mp_mpd_write(const char *fn, const mp_dyn_t *d)
 		const mp_lvld_t *l = &d->lvl[i];
 		uint64_t x = (uint64_t)l->off.sz<<8 | l->off.b;
 		uint64_t y = (uint64_t)l->a.sz<<8   | l->a.b;
+		uint64_t z = (uint64_t)l->len.sz<<8 | l->len.b;
 		fwrite(&x, 8, 1, fp);
 		fwrite(&y, 8, 1, fp);
+		fwrite(&z, 8, 1, fp);
 		fwrite(l->off.a, 8, bpa_n64(x&0xff, x>>8), fp);
 		fwrite(l->a.a,   8, bpa_n64(y&0xff, y>>8), fp);
+		fwrite(l->len.a, 8, bpa_n64(z&0xff, z>>8), fp);
 	}
 	fclose(fp);
 	return 0;
@@ -77,13 +80,16 @@ mp_dyn_t *mp_mpd_read(const char *fn)
 	assert(p - d->labels <= d->l_labels); // TODO: return an error, not aborting
 	for (i = 1; i < d->n_lvl; ++i) {
 		mp_lvld_t *l = &d->lvl[i];
-		uint64_t x, y;
+		uint64_t x, y, z;
 		fread(&x, 8, 1, fp);
 		fread(&y, 8, 1, fp);
+		fread(&z, 8, 1, fp);
 		bpa_init(&l->off, x&0xff, x>>8);
 		bpa_init(&l->a,   y&0xff, y>>8);
+		bpa_init(&l->len, z&0xff, z>>8);
 		fread(l->off.a, 8, bpa_n64(x&0xff, x>>8), fp);
 		fread(l->a.a,   8, bpa_n64(y&0xff, y>>8), fp);
+		fread(l->len.a, 8, bpa_n64(z&0xff, z>>8), fp);
 	}
 	fclose(fp);
 	return d;

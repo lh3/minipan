@@ -192,6 +192,7 @@ mp_dyn_t *mp_dyn_from_build(mp_build_t *b) // b is destroy after the call
 	}
 	d->n_lvl = i;
 	free(b);
+	mp_dyn_infer_len(d);
 	return d;
 }
 
