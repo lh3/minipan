@@ -221,6 +221,7 @@ mp_dyn_t *mp_dyn_from_build(mp_build_t *b) // b is destroy after the call
 void mp_dyn_destroy(mp_dyn_t *d)
 {
 	int32_t i;
+	if (d->h) mp_strmap_destroy(d->h);
 	for (i = 0; i < d->n_lvl; ++i) {
 		free(d->lvl[i].off.a);
 		free(d->lvl[i].a.a);
@@ -286,14 +287,16 @@ void mp_dyn_infer_len(mp_dyn_t *d) // assuming lvl[].off and lvl[].a are set
  * Extract substrings *
  **********************/
 
-static void mp_dyn_extact_nt_recur(const mp_dyn_t *d, int32_t l, mp_id_t id1, int64_t st, int64_t en, int rev, uint8_t *str)
+static void mp_dyn_extract_nt_recur(const mp_dyn_t *d, int32_t l, mp_id_t id1, int64_t st, int64_t en, int rev, uint8_t *str)
 {
 	const mp_lvld_t *l0 = &d->lvl[l-1], *l1 = &d->lvl[l];
 	int64_t i, k, is, ie;
 	//fprintf(stderr, "[%d:%d] %ld:%ld,%c\n", l, id1, (long)st, (long)en, "+-"[rev]);
 	is = bpa_get(&l1->off, id1);
 	ie = bpa_get(&l1->off, id1 + 1);
-	if (l == 1) {
+	if (st >= en) {
+		return;
+	} else if (l == 1) {
 		assert(en <= ie - is);
 		if (!rev) {
 			for (i = is + st, k = 0; k < en - st; ++i)
@@ -313,7 +316,7 @@ static void mp_dyn_extact_nt_recur(const mp_dyn_t *d, int32_t l, mp_id_t id1, in
 			if (k + len0 > st) {
 				int64_t st2 = k > st? k : st;
 				int64_t en2 = k + len0 < en? k + len0 : en;
-				mp_dyn_extact_nt_recur(d, l - 1, id0, st2 - k, en2 - k, (idr0&1) ^ !!rev, &str[off]);
+				mp_dyn_extract_nt_recur(d, l - 1, id0, st2 - k, en2 - k, (idr0&1) ^ !!rev, &str[off]);
 				off += en2 - st2;
 				if (k + len0 >= en) break;
 			}
@@ -337,13 +340,15 @@ int32_t mp_dyn_label2idx(const mp_dyn_t *d, const char *label)
 
 int64_t mp_dyn_extract_nt(const mp_dyn_t *d, int32_t str_idx, int64_t st, int64_t en, int rev, uint8_t *str) // str[] enough to hold en-st
 {
-	int64_t len;
+	int64_t len, st1, en1;
 	uint64_t head;
-	if (str_idx < 0 || str_idx >= d->n_str) return -1;
+	if (str_idx < 0 || str_idx >= d->n_str || st >= en) return -1;
 	len = mp_dyn_len(d, str_idx);
 	st = st > 0? st : 0;
 	en = en < len? en : len;
+	st1 = !rev? st : len - en;
+	en1 = !rev? en : len - st;
 	head = d->head[str_idx].head;
-	mp_dyn_extact_nt_recur(d, head&0xff, head>>9, st, en, (head>>8&1) ^ !!rev, str);
+	mp_dyn_extract_nt_recur(d, head&0xff, head>>9, st1, en1, (head>>8&1) ^ !!rev, str);
 	return en - st;
 }

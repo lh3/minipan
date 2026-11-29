@@ -50,7 +50,7 @@ int main(int argc, char *argv[])
 int main_extract(int argc, char *argv[])
 {
 	ketopt_t o = KETOPT_INIT;
-	int i, c;
+	int i, c, ret = 0;
 	mp_dyn_t *d;
 	while ((c = ketopt(&o, argc, argv, 1, "", 0)) >= 0) {
 	}
@@ -79,9 +79,11 @@ int main_extract(int argc, char *argv[])
 			fwrite(str, 1, len, stdout);
 			fputc('\n', stdout);
 			free(str);
-		} else if (kom_verbose >= 1) {
-			fprintf(stderr, "[E::%s] failed to parse region '%s'; skipped\n", __func__, argv[i]);
+		} else {
+			if (kom_verbose >= 1)
+				fprintf(stderr, "[E::%s] failed to parse region '%s'; skipped\n", __func__, argv[i]);
+			ret = 1;
 		}
 	}
-	return 0;
+	return ret;
 }
