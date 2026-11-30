@@ -65,7 +65,7 @@ static void mp_build_d2b0(mp_pd_buf_t *pd, const mp_dyn_t *d, mp_lvlb_t *l1)
 	kom_grow(uint32_t, pd->str, (max_len + 3) / 4 - 1, pd->m_str);
 	str = (uint8_t*)pd->str;
 	mp_gen_fp0(256, f0);
-	for (i = 0, x0 = 0; i < n_phrase; ++i) { // find the buffer size
+	for (i = 0, x0 = 0; i < n_phrase; ++i) {
 		uint64_t j, x = bpa_get(&l->off, i + 1);
 		pd->l_str = 0;
 		for (j = 0; j < x - x0; ++j)
@@ -89,7 +89,7 @@ static void mp_build_d2b1(mp_pd_buf_t *pd, const mp_dyn_t *d, int32_t lvl, const
 		x0 = x;
 	}
 	kom_grow(uint32_t, pd->str, max_len, pd->m_str);
-	for (i = 0, x0 = 0; i < n_phrase; ++i) { // find the buffer size
+	for (i = 0, x0 = 0; i < n_phrase; ++i) {
 		uint64_t j, x = bpa_get(&l->off, i + 1);
 		pd->l_str = 0;
 		for (j = 0; j < x - x0; ++j)

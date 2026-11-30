@@ -8,6 +8,7 @@
 int main_build(int argc, char *argv[]);
 int main_build0(int argc, char *argv[]);
 int main_extract(int argc, char *argv[]);
+int main_merge(int argc, char *argv[]);
 
 static int usage(FILE *fp, int is_long)
 {
@@ -15,6 +16,7 @@ static int usage(FILE *fp, int is_long)
 	fprintf(fp, "Commands:\n");
 	fprintf(fp, "  build0     build archive on a single thread (for testing)\n");
 	fprintf(fp, "  build      build archive (not implemented)\n");
+	fprintf(fp, "  merge      merge archives\n");
 	fprintf(fp, "  extract    extract a subsequence\n");
 	fprintf(fp, "  version    print the version number\n");
 	return fp == stdout? 0 : 1;
@@ -28,6 +30,7 @@ int main(int argc, char *argv[])
 	else if (strcmp(argv[1], "build") == 0) ret = main_build(argc-1, argv+1);
 	else if (strcmp(argv[1], "build0") == 0) ret = main_build0(argc-1, argv+1);
 	else if (strcmp(argv[1], "extract") == 0 || strcmp(argv[1], "e") == 0) ret = main_extract(argc-1, argv+1);
+	else if (strcmp(argv[1], "merge") == 0 || strcmp(argv[1], "m") == 0) ret = main_merge(argc-1, argv+1);
 	else if (strcmp(argv[1], "version") == 0) {
 		printf("%s\n", MP_VERSION);
 		return 0;
@@ -86,4 +89,39 @@ int main_extract(int argc, char *argv[])
 		}
 	}
 	return ret;
+}
+
+int main_merge(int argc, char *argv[])
+{
+	ketopt_t o = KETOPT_INIT;
+	int i, c;
+	mp_build_t *b = 0;
+	char *fn_out = 0;
+	while ((c = ketopt(&o, argc, argv, 1, "o:", 0)) >= 0) {
+		if (c == 'o') fn_out = o.arg;
+	}
+	if (argc - o.ind < 2) {
+		fprintf(stderr, "Usage: minipan %s [-o FILE] <idx1.mpd> <idx2.mpd> [...]\n", argv[0]);
+		return 1;
+	}
+	for (i = o.ind; i < argc; ++i) {
+		mp_dyn_t *d = mp_mpd_read(argv[i]);
+		if (d == 0) {
+			fprintf(stderr, "[E::%s] failed to open MPD file '%s'\n", __func__, argv[i]);
+			return 1;
+		}
+		if (b == 0) b = mp_build_init(d->at);
+		mp_build_merge(b, d);
+		mp_dyn_destroy(d);
+		if (kom_verbose >= 3)
+			fprintf(stderr, "[M::%s] processed MPD file '%s'\n", __func__, argv[i]);
+	}
+	if (fn_out) {
+		mp_dyn_t *d;
+		for (i = 0; i < b->n_lvl; ++i)
+			b->lvl[i].h0 = b->lvl[i].h1, b->lvl[i].h1 = 0;
+		d = mp_dyn_from_build(b); // b is destroyed here
+		mp_mpd_write(fn_out, d);
+	}
+	return 0;
 }

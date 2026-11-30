@@ -29,6 +29,9 @@ int64_t mp_dyn_extract_nt(const mp_dyn_t *d, int32_t str_idx, int64_t st, int64_
 int32_t mp_mpd_write(const char *fn, const mp_dyn_t *d);
 mp_dyn_t *mp_mpd_read(const char *fn);
 
+// in merge.c
+void mp_build_merge(mp_build_t *b, const mp_dyn_t *d);
+
 #ifdef __cplusplus
 }
 #endif
