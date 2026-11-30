@@ -38,7 +38,7 @@ int main_build0(int argc, char *argv[])
 	ks = kseq_init(fp);
 
 	if (fn_in) {
-		d = mp_mpd_read(fn_in);
+		d = mp_dyn_read(fn_in);
 		assert(d); // TODO: make it a proper check
 		b = mp_build_from_dyn(d);
 		mp_dyn_destroy(d);
@@ -58,7 +58,7 @@ int main_build0(int argc, char *argv[])
 	for (i = 0; i < b->n_lvl; ++i)
 		b->lvl[i].h0 = b->lvl[i].h1, b->lvl[i].h1 = 0;
 	d = mp_dyn_from_build(b); // b is destroyed here
-	if (fn_out) mp_mpd_write(fn_out, d);
+	if (fn_out) mp_dyn_write(fn_out, d);
 
 	kseq_destroy(ks);
 	gzclose(fp);

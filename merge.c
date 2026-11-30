@@ -87,7 +87,7 @@ void mp_build_merge(mp_build_t *b, const mp_dyn_t *d)
 			map[k] = pd.str[k] >> 1;
 		}
 		for (j = nh_acc[i]; j < nh_acc[i+1]; ++j) // update head
-			new_head[j] = map[new_head[j]>>9] << 9 | (new_head[j] & 0x1ff);
+			new_head[j] = (uint64_t)map[new_head[j]>>9] << 9 | (new_head[j] & 0x1ff);
 	}
 	b->n_lvl = b->n_lvl > d->n_lvl? b->n_lvl : d->n_lvl;
 	for (i = 0; i < d->n_str; ++i) // keep string labels in order
@@ -98,4 +98,12 @@ void mp_build_merge(mp_build_t *b, const mp_dyn_t *d)
 	free(pd.buf);
 	free(hi);
 	free(new_head);
+}
+
+mp_build_t *mp_build_from_dyn(const mp_dyn_t *d)
+{
+	mp_build_t *b;
+	b = mp_build_init(d->at);
+	mp_build_merge(b, d);
+	return b;
 }

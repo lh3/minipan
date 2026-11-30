@@ -8,7 +8,7 @@
 
 #define MP_MPD_MAGIC "MPD\1"
 
-int32_t mp_mpd_write(const char *fn, const mp_dyn_t *d)
+int32_t mp_dyn_write(const char *fn, const mp_dyn_t *d)
 {
 	FILE *fp;
 	int32_t i, at;
@@ -47,7 +47,7 @@ int32_t mp_mpd_write(const char *fn, const mp_dyn_t *d)
 	return 0;
 }
 
-mp_dyn_t *mp_mpd_read(const char *fn)
+mp_dyn_t *mp_dyn_read(const char *fn)
 {
 	mp_dyn_t *d;
 	FILE *fp;

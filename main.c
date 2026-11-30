@@ -61,7 +61,7 @@ int main_extract(int argc, char *argv[])
 		fprintf(stderr, "Usage: minipan %s <index.mpd> <reg> [...]\n", argv[0]);
 		return 1;
 	}
-	d = mp_mpd_read(argv[o.ind]);
+	d = mp_dyn_read(argv[o.ind]);
 	if (d == 0) {
 		fprintf(stderr, "[E::%s] failed to open MPD file '%s'\n", __func__, argv[o.ind]);
 		return 1;
@@ -105,7 +105,7 @@ int main_merge(int argc, char *argv[])
 		return 1;
 	}
 	for (i = o.ind; i < argc; ++i) {
-		mp_dyn_t *d = mp_mpd_read(argv[i]);
+		mp_dyn_t *d = mp_dyn_read(argv[i]);
 		if (d == 0) {
 			fprintf(stderr, "[E::%s] failed to open MPD file '%s'\n", __func__, argv[i]);
 			return 1;
@@ -121,7 +121,8 @@ int main_merge(int argc, char *argv[])
 		for (i = 0; i < b->n_lvl; ++i)
 			b->lvl[i].h0 = b->lvl[i].h1, b->lvl[i].h1 = 0;
 		d = mp_dyn_from_build(b); // b is destroyed here
-		mp_mpd_write(fn_out, d);
+		mp_dyn_write(fn_out, d);
+		mp_dyn_destroy(d);
 	}
 	return 0;
 }
