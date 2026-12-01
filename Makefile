@@ -4,7 +4,7 @@ CPPFLAGS=
 LDFLAGS=
 INCLUDES=
 LOBJS=		kommon.o kthread.o bytesmap.o parse.o parse-dna.o dynamic.o format.o misc.o \
-			merge.o build.o
+			merge.o norm.o build.o
 AOBJS=
 MALLOC_O=	mimalloc.o
 PROG=		minipan
