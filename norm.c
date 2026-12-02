@@ -11,7 +11,7 @@ static void mp_norm_aux_init(const mp_dyn_t *d, mp_norm_aux_t *a)
 {
 	int32_t i;
 	memset(a, 0, sizeof(*a));
-	for (i = 0; i < d->n_lvl; ++i) {
+	for (i = 1; i < d->n_lvl; ++i) {
 		mp_id_t j, n_phrase = d->lvl[i].off.sz - 1;
 		a->o2n[i] = kom_malloc(mp_id_t, n_phrase);
 		for (j = 0; j < n_phrase; ++j)
@@ -33,7 +33,7 @@ static void mp_norm_regen_recur(const mp_dyn_t *d, mp_norm_aux_t *a, int32_t lvl
 	for (i = is; i != ie; i += step) {
 		uint64_t t = bpa_get(&d->lvl[lvl].a, i);
 		if (a->o2n[lvl-1][t>>1] == (mp_id_t)-1)
-			mp_norm_regen_recur(d, a, lvl - 1, t);
+			mp_norm_regen_recur(d, a, lvl - 1, t ^ (sid&1));
 	}
 }
 
@@ -73,6 +73,7 @@ void mp_norm(mp_dyn_t *d)
 {
 	int32_t i;
 	mp_norm_aux_t a;
+	if (d->n_lvl == 0) return;
 	mp_norm_aux_init(d, &a);
 	for (i = 0; i < d->n_str; ++i) // compute a.o2n[][]
 		mp_norm_regen_recur(d, &a, d->head[i].head&0xff, d->head[i].head>>8);

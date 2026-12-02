@@ -201,6 +201,8 @@ static void mp_dyn_infer_len1(const mp_lvld_t *l0, mp_lvld_t *l1)
 void mp_dyn_infer_len(mp_dyn_t *d) // assuming lvl[].off and lvl[].a are set
 {
 	int32_t i;
+	for (i = 1; i < d->n_lvl; ++i)
+		free(d->lvl[i].len.a);
 	mp_dyn_infer_len0(&d->lvl[1]);
 	for (i = 2; i < d->n_lvl; ++i) {
 		if (d->lvl[i].off.sz == 0) break;

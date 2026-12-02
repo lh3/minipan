@@ -149,6 +149,7 @@ int main_norm(int argc, char *argv[])
 		return 1;
 	}
 	mp_norm(d);
+	mp_dyn_infer_len(d);
 	if (fn_out) mp_dyn_write(fn_out, d);
 	mp_dyn_destroy(d);
 	return 0;
