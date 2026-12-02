@@ -32,6 +32,9 @@ mp_dyn_t *mp_dyn_read(const char *fn);
 // in merge.c
 void mp_build_merge(mp_build_t *b, const mp_dyn_t *d);
 
+// in norm.c
+void mp_norm(mp_dyn_t *d);
+
 #ifdef __cplusplus
 }
 #endif

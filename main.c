@@ -9,6 +9,7 @@ int main_build(int argc, char *argv[]);
 int main_build0(int argc, char *argv[]);
 int main_extract(int argc, char *argv[]);
 int main_merge(int argc, char *argv[]);
+int main_norm(int argc, char *argv[]);
 
 static int usage(FILE *fp, int is_long)
 {
@@ -17,6 +18,7 @@ static int usage(FILE *fp, int is_long)
 	fprintf(fp, "  build0     build archive on a single thread (for testing)\n");
 	fprintf(fp, "  build      build archive (not implemented)\n");
 	fprintf(fp, "  merge      merge archives\n");
+	fprintf(fp, "  norm       normalize an archive\n");
 	fprintf(fp, "  extract    extract a subsequence\n");
 	fprintf(fp, "  version    print the version number\n");
 	return fp == stdout? 0 : 1;
@@ -31,6 +33,7 @@ int main(int argc, char *argv[])
 	else if (strcmp(argv[1], "build0") == 0) ret = main_build0(argc-1, argv+1);
 	else if (strcmp(argv[1], "extract") == 0 || strcmp(argv[1], "e") == 0) ret = main_extract(argc-1, argv+1);
 	else if (strcmp(argv[1], "merge") == 0 || strcmp(argv[1], "m") == 0) ret = main_merge(argc-1, argv+1);
+	else if (strcmp(argv[1], "norm") == 0) ret = main_norm(argc-1, argv+1);
 	else if (strcmp(argv[1], "version") == 0) {
 		printf("%s\n", MP_VERSION);
 		return 0;
@@ -124,5 +127,29 @@ int main_merge(int argc, char *argv[])
 		mp_dyn_write(fn_out, d);
 		mp_dyn_destroy(d);
 	}
+	return 0;
+}
+
+int main_norm(int argc, char *argv[])
+{
+	ketopt_t o = KETOPT_INIT;
+	int c;
+	char *fn_out = 0;
+	mp_dyn_t *d;
+	while ((c = ketopt(&o, argc, argv, 1, "o:", 0)) >= 0) {
+		if (c == 'o') fn_out = o.arg;
+	}
+	if (argc - o.ind < 1) {
+		fprintf(stderr, "Usage: minipan %s [-o FILE] <idx.mpd>\n", argv[0]);
+		return 1;
+	}
+	d = mp_dyn_read(argv[o.ind]);
+	if (d == 0) {
+		fprintf(stderr, "[E::%s] failed to open MPD file '%s'\n", __func__, argv[o.ind]);
+		return 1;
+	}
+	mp_norm(d);
+	if (fn_out) mp_dyn_write(fn_out, d);
+	mp_dyn_destroy(d);
 	return 0;
 }
