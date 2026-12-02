@@ -16,9 +16,18 @@ typedef struct mp_build_s mp_build_t;
 struct mp_dyn_s;
 typedef struct mp_dyn_s mp_dyn_t;
 
+typedef struct {
+	mp_alphabet_t at;
+	int32_t n_thread;
+	int64_t batch_size, batch_size0;
+} mp_bopt_t;
+
 #ifdef __cplusplus
 extern "C" {
 #endif
+
+// in option.c
+void mp_bopt_init(mp_bopt_t *bo);
 
 // in dynamic.c
 int32_t mp_dyn_label2idx(const mp_dyn_t *d, const char *label);

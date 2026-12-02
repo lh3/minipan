@@ -6,6 +6,7 @@
 #include "mppriv.h"
 #include "kommon.h"
 #include "ketopt.h"
+#include "kthread.h"
 #include "kseq.h"
 KSEQ_INIT(gzFile, gzread)
 
@@ -65,7 +66,134 @@ int main_build0(int argc, char *argv[])
 	return 0;
 }
 
+typedef struct {
+	const mp_bopt_t *bo;
+	mp_build_t *b0;
+	gzFile fp;
+	kseq_t *ks;
+	int32_t n_label, m_label;
+	char **label;
+} pipeline_t;
+
+typedef struct {
+	int64_t l_str;
+	char *label; // point to pipeline_t::label
+	uint8_t *str;
+} lstr_t;
+
+typedef struct {
+	const pipeline_t *p;
+	int32_t n_str, m_str;
+	lstr_t *str;
+	mp_build_t **b;
+} step_t;
+
+static void worker_for_build(void *data, long i, int tid)
+{
+	step_t *s = (step_t*)data;
+	mp_build_t *b = s->b[tid];
+	lstr_t *t = &s->str[i];
+	uint64_t j, x;
+	for (j = 0; j < t->l_str; ++j)
+		t->str[j] = kom_nt4_table[t->str[j]];
+	x = mp_pd_parse(MP_LVL_MAX, b->lvl, t->l_str, t->str);
+	b->n_lvl = b->n_lvl > (x&0xff) + 1? b->n_lvl : (x&0xff) + 1;
+	mp_build_add_label(b, t->label, x);
+}
+
+static void *worker_pipeline(void *shared, int step, void *in)
+{
+    pipeline_t *p = (pipeline_t*)shared;
+	if (step == 0) { // read sequences
+		int64_t len = 0;
+		step_t *s = kom_calloc(step_t, 1);
+		s->p = p;
+		while (kseq_read(p->ks) >= 0) {
+			char *label;
+			lstr_t *q;
+			kom_grow(char*, p->label, p->n_label, p->m_label);
+			kom_grow(lstr_t, s->str, s->n_str, s->m_str);
+			label = kom_strdup(p->ks->name.s);
+			p->label[p->n_label++] = label;
+			q = &s->str[s->n_str++];
+			q->label = label;
+			q->l_str = p->ks->seq.l;
+			q->str = kom_malloc(uint8_t, q->l_str);
+			memcpy(q->str, p->ks->seq.s, q->l_str);
+			len += q->l_str;
+			if (len >= p->bo->batch_size)
+				break;
+		}
+		if (len > 0) return s;
+		else free(s);
+	} else if (step == 1) {
+		step_t *s = (step_t*)in;
+		int32_t i, j;
+		s->b = kom_malloc(mp_build_t*, p->bo->n_thread);
+		for (i = 0; i < p->bo->n_thread; ++i) {
+			s->b[i] = mp_build_init(p->bo->at);
+			for (j = 0; j < MP_LVL_MAX; ++j) {
+				s->b[i]->lvl[j].h0 = p->b0->lvl[j].h1;
+				s->b[i]->lvl[j].f0 = p->b0->lvl[j].f1;
+			}
+		}
+		kt_for(p->bo->n_thread, worker_for_build, in, s->n_str);
+	}
+	return 0;
+}
+
+int32_t mp_build_file(const mp_bopt_t *bo, mp_build_t *b0, const char *fn)
+{
+	int32_t pl_thread;
+	pipeline_t pl;
+	memset(&pl, 0, sizeof(pl));
+	pl.bo = bo;
+	pl.fp = strcmp(fn, "-") == 0? gzdopen(0, "rb") : gzopen(fn, "rb");
+	if (pl.fp == 0) return -1;
+	pl_thread = bo->n_thread == 1? 1 : 2;
+	pl.b0 = b0;
+	pl.ks = kseq_init(pl.fp);
+	if (bo->batch_size0 > 0) { // TODO: not implemented yet
+	}
+	kt_pipeline(pl_thread, worker_pipeline, &pl, 2);
+	kseq_destroy(pl.ks);
+	gzclose(pl.fp);
+	return 0;
+}
+
 int main_build(int argc, char *argv[])
 {
+	int c;
+	int64_t i;
+	ketopt_t o = KETOPT_INIT;
+	mp_build_t *b;
+	mp_dyn_t *d;
+	mp_alphabet_t at = MP_AT_NT;
+	char *fn_out = 0, *fn_in = 0;
+
+	while ((c = ketopt(&o, argc, argv, 1, "o:i:", 0)) >= 0) {
+		if (c == 'o') fn_out = o.arg;
+		else if (c == 'i') fn_in = o.arg;
+	}
+	if (o.ind == argc) {
+		fprintf(stderr, "Usage: minipan %s [options] <in.fa>\n", argv[0]);
+		fprintf(stderr, "Options:\n");
+		fprintf(stderr, "  -i FILE      input MPD archive []\n");
+		fprintf(stderr, "  -o FILE      output MPD archive []\n");
+		return 1;
+	}
+
+	if (fn_in) {
+		d = mp_dyn_read(fn_in);
+		assert(d); // TODO: make it a proper check
+		b = mp_build_from_dyn(d);
+		mp_dyn_destroy(d);
+	} else {
+		b = mp_build_init(at);
+	}
+	for (i = 0; i < b->n_lvl; ++i)
+		b->lvl[i].h0 = b->lvl[i].h1, b->lvl[i].h1 = 0;
+	d = mp_dyn_from_build(b); // b is destroyed here
+	if (fn_out) mp_dyn_write(fn_out, d);
 	return 0;
 }
