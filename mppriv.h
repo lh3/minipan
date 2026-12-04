@@ -33,11 +33,6 @@ typedef struct {
 	uint64_t head;
 } mp_strhead_t;
 
-typedef struct {
-	int32_t nh_acc[MP_LVL_MAX+1], *hi;
-	uint64_t *new_head;
-} mp_strhead_rev_t;
-
 struct mp_raw_s {
 	int32_t n_str, n_lvl;
 	int64_t l_labels;
