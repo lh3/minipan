@@ -15,9 +15,9 @@ typedef struct {
 } mp_pd_buf_t;
 
 typedef struct {
-	htb_map_t *h0;
+	const htb_map_t *h0;
 	htb_map_t *h1;
-	mp_fp_t *f0;
+	const mp_fp_t *f0;
 	uint64_t m_f1;
 	mp_fp_t *f1;
 } mp_lvlb_t;
