@@ -70,7 +70,7 @@ void mp_build_add_label(mp_build_t *b, const char *label, uint64_t head)
  * build => dynamic *
  ********************/
 
-int32_t mp_dyn_index_label(mp_dyn_t *d)
+int32_t mp_raw_index_label(mp_raw_t *d)
 {
 	strmap_t *h;
 	int32_t i, n_dup = 0;
@@ -86,7 +86,7 @@ int32_t mp_dyn_index_label(mp_dyn_t *d)
 	return n_dup;
 }
 
-static void mp_dyn_b2d1(const mp_lvlb_t *b, mp_lvld_t *d, int is0, uint64_t n_id)
+static void mp_raw_b2d1(const mp_lvlb_t *b, mp_lvlr_t *d, int is0, uint64_t n_id)
 {
 	uint64_t i, off;
 	htb_uint8_p *a;
@@ -114,13 +114,13 @@ static void mp_dyn_b2d1(const mp_lvlb_t *b, mp_lvld_t *d, int is0, uint64_t n_id
 	free(a);
 }
 
-mp_dyn_t *mp_dyn_from_build(mp_build_t *b) // b is destroy after the call
+mp_raw_t *mp_raw_from_build(mp_build_t *b) // b is destroy after the call
 {
-	mp_dyn_t *d;
+	mp_raw_t *d;
 	uint64_t l_labels, n_id_prev;
 	int32_t i, n_dup;
 
-	d = kom_calloc(mp_dyn_t, 1);
+	d = kom_calloc(mp_raw_t, 1);
 	d->at = b->at;
 	d->l_labels = 0;
 
@@ -140,25 +140,25 @@ mp_dyn_t *mp_dyn_from_build(mp_build_t *b) // b is destroy after the call
 	free(b->head);
 	for (i = 0; i < b->n_lvl; ++i) free(b->lvl[i].f1); // fingerprints are not needed for conversion
 
-	mp_dyn_b2d1(&b->lvl[1], &d->lvl[1], 1, mp_alphabet_size[(int)b->at]);
+	mp_raw_b2d1(&b->lvl[1], &d->lvl[1], 1, mp_alphabet_size[(int)b->at]);
 	n_id_prev = b->lvl[1].h1->count;
 	htb_destroy(b->lvl[1].h1);
 	for (i = 2; i < b->n_lvl; ++i) {
 		if (b->lvl[i].h1 == 0 || b->lvl[i].h1->count == 0) break;
-		mp_dyn_b2d1(&b->lvl[i], &d->lvl[i], 0, n_id_prev << 1);
+		mp_raw_b2d1(&b->lvl[i], &d->lvl[i], 0, n_id_prev << 1);
 		n_id_prev = b->lvl[i].h1->count;
 		htb_destroy(b->lvl[i].h1);
 	}
 	d->n_lvl = i;
 	free(b);
-	mp_dyn_infer_len(d);
-	n_dup = mp_dyn_index_label(d);
+	mp_raw_infer_len(d);
+	n_dup = mp_raw_index_label(d);
 	if (kom_verbose >= 2 && n_dup != 0)
 		fprintf(stderr, "[W::%s] duplicated string names; only the first is recognized\n", __func__);
 	return d;
 }
 
-void mp_dyn_destroy(mp_dyn_t *d)
+void mp_raw_destroy(mp_raw_t *d)
 {
 	int32_t i;
 	if (d->h) strmap_destroy(d->h);
@@ -176,7 +176,7 @@ void mp_dyn_destroy(mp_dyn_t *d)
  * Infer phrase length *
  ***********************/
 
-static void mp_dyn_infer_len0(mp_lvld_t *l)
+static void mp_raw_infer_len0(mp_lvlr_t *l)
 {
 	uint64_t i, max_len, x0, n_phrase = l->off.sz - 1;
 	for (i = 0, x0 = 0, max_len = 0; i < n_phrase; ++i) {
@@ -192,7 +192,7 @@ static void mp_dyn_infer_len0(mp_lvld_t *l)
 	}
 }
 
-static void mp_dyn_infer_len1(const mp_lvld_t *l0, mp_lvld_t *l1)
+static void mp_raw_infer_len1(const mp_lvlr_t *l0, mp_lvlr_t *l1)
 {
 	uint64_t i, n_phrase = l1->off.sz - 1, st, *len, max_len;
 	len = kom_calloc(uint64_t, n_phrase);
@@ -213,15 +213,15 @@ static void mp_dyn_infer_len1(const mp_lvld_t *l0, mp_lvld_t *l1)
 	free(len);
 }
 
-void mp_dyn_infer_len(mp_dyn_t *d) // assuming lvl[].off and lvl[].a are set
+void mp_raw_infer_len(mp_raw_t *d) // assuming lvl[].off and lvl[].a are set
 {
 	int32_t i;
 	for (i = 1; i < d->n_lvl; ++i)
 		free(d->lvl[i].len.a);
-	mp_dyn_infer_len0(&d->lvl[1]);
+	mp_raw_infer_len0(&d->lvl[1]);
 	for (i = 2; i < d->n_lvl; ++i) {
 		if (d->lvl[i].off.sz == 0) break;
-		mp_dyn_infer_len1(&d->lvl[i-1], &d->lvl[i]);
+		mp_raw_infer_len1(&d->lvl[i-1], &d->lvl[i]);
 	}
 }
 
@@ -229,9 +229,9 @@ void mp_dyn_infer_len(mp_dyn_t *d) // assuming lvl[].off and lvl[].a are set
  * Extract substrings *
  **********************/
 
-static void mp_dyn_extract_nt_recur(const mp_dyn_t *d, int32_t l, mp_id_t id1, int64_t st, int64_t en, int rev, uint8_t *str)
+static void mp_raw_extract_nt_recur(const mp_raw_t *d, int32_t l, mp_id_t id1, int64_t st, int64_t en, int rev, uint8_t *str)
 {
-	const mp_lvld_t *l0 = &d->lvl[l-1], *l1 = &d->lvl[l];
+	const mp_lvlr_t *l0 = &d->lvl[l-1], *l1 = &d->lvl[l];
 	int64_t i, k, is, ie;
 	//fprintf(stderr, "[%d:%d] %ld:%ld,%c\n", l, id1, (long)st, (long)en, "+-"[rev]);
 	is = bpa_get(&l1->off, id1);
@@ -245,7 +245,7 @@ static void mp_dyn_extract_nt_recur(const mp_dyn_t *d, int32_t l, mp_id_t id1, i
 				str[k++] = bpa_get(&l1->a, i);
 		} else {
 			for (i = ie - st - 1, k = 0; k < en - st; --i)
-				str[k++] = mp_pd_comp0(bpa_get(&l1->a, i));
+				str[k++] = mp_pn_comp0(bpa_get(&l1->a, i));
 		}
 	} else {
 		int64_t st1 = !rev? is : ie - 1;
@@ -258,7 +258,7 @@ static void mp_dyn_extract_nt_recur(const mp_dyn_t *d, int32_t l, mp_id_t id1, i
 			if (k + len0 > st) {
 				int64_t st2 = k > st? k : st;
 				int64_t en2 = k + len0 < en? k + len0 : en;
-				mp_dyn_extract_nt_recur(d, l - 1, id0, st2 - k, en2 - k, (idr0&1) ^ !!rev, &str[off]);
+				mp_raw_extract_nt_recur(d, l - 1, id0, st2 - k, en2 - k, (idr0&1) ^ !!rev, &str[off]);
 				off += en2 - st2;
 				if (k + len0 >= en) break;
 			}
@@ -268,30 +268,30 @@ static void mp_dyn_extract_nt_recur(const mp_dyn_t *d, int32_t l, mp_id_t id1, i
 	}
 }
 
-int64_t mp_dyn_len(const mp_dyn_t *d, int32_t i)
+int64_t mp_raw_len(const mp_raw_t *d, int32_t i)
 {
 	return i < 0 || i >= d->n_str? -1 : bpa_get(&d->lvl[d->head[i].head&0xff].len, d->head[i].head>>9);
 }
 
-int32_t mp_dyn_label2idx(const mp_dyn_t *d, const char *label)
+int32_t mp_raw_label2idx(const mp_raw_t *d, const char *label)
 {
 	strmap_t *h = (strmap_t*)d->h;
 	khint_t k = strmap_get(h, label);
 	return k == kh_end(h)? -1 : kh_val(h, k);
 }
 
-int64_t mp_dyn_extract_nt(const mp_dyn_t *d, int32_t str_idx, int64_t st, int64_t en, int rev, uint8_t *str) // str[] enough to hold en-st
+int64_t mp_raw_extract_nt(const mp_raw_t *d, int32_t str_idx, int64_t st, int64_t en, int rev, uint8_t *str) // str[] enough to hold en-st
 {
 	int64_t len, st1, en1;
 	uint64_t head;
 	if (str_idx < 0 || str_idx >= d->n_str || st >= en) return -1;
-	len = mp_dyn_len(d, str_idx);
+	len = mp_raw_len(d, str_idx);
 	st = st > 0? st : 0;
 	en = en < len? en : len;
 	st1 = !rev? st : len - en;
 	en1 = !rev? en : len - st;
 	head = d->head[str_idx].head;
-	mp_dyn_extract_nt_recur(d, head&0xff, head>>9, st1, en1, (head>>8&1) ^ !!rev, str);
+	mp_raw_extract_nt_recur(d, head&0xff, head>>9, st1, en1, (head>>8&1) ^ !!rev, str);
 	return en - st;
 }
 
@@ -299,7 +299,7 @@ int64_t mp_dyn_extract_nt(const mp_dyn_t *d, int32_t str_idx, int64_t st, int64_
  * Reorder labels *
  ******************/
 
-void mp_dyn_reorder_label(mp_dyn_t *d, char **label)
+void mp_raw_reorder_label(mp_raw_t *d, char **label)
 {
 	int32_t i;
 	strmap_t *h;

@@ -2,16 +2,16 @@
 #include "mppriv.h"
 #include "kommon.h"
 
-int32_t mp_dyn_parse_reg(const mp_dyn_t *d, const char *s, int64_t *st, int64_t *en, int *rev)
+int32_t mp_raw_parse_reg(const mp_raw_t *d, const char *s, int64_t *st, int64_t *en, int *rev)
 {
 	int32_t str_idx, i, k, n_hyphen = 0, i_hyphen = -1;
 	int64_t len, tmp;
 	char buf[44], *buf0, *p;
 
 	// check if s[] is already a label
-	str_idx = mp_dyn_label2idx(d, s);
+	str_idx = mp_raw_label2idx(d, s);
 	if (str_idx >= 0) {
-		*st = 0, *en = mp_dyn_len(d, str_idx), *rev = 0;
+		*st = 0, *en = mp_raw_len(d, str_idx), *rev = 0;
 		return str_idx;
 	}
 
@@ -36,12 +36,12 @@ int32_t mp_dyn_parse_reg(const mp_dyn_t *d, const char *s, int64_t *st, int64_t 
 	buf0 = kom_calloc(char, i + 1);
 	strncpy(buf0, s, i);
 	buf0[i] = 0;
-	str_idx = mp_dyn_label2idx(d, buf0);
+	str_idx = mp_raw_label2idx(d, buf0);
 	free(buf0);
 	if (str_idx < 0) return -1;
 
 	// adjust *st and *en; set *rev
-	len = mp_dyn_len(d, str_idx);
+	len = mp_raw_len(d, str_idx);
 	if (*st > len) *st = len;
 	if (*en < 0 || *en > len) *en = len;
 	if (*st <= *en) *rev = 0;

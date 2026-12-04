@@ -6,9 +6,9 @@
 #include "bpa.h"
 #include "kommon.h"
 
-#define MP_MPD_MAGIC "MPD\1"
+#define MP_RAW_MAGIC "MPR\1"
 
-int32_t mp_dyn_write(const char *fn, const mp_dyn_t *d)
+int32_t mp_raw_write(const char *fn, const mp_raw_t *d)
 {
 	FILE *fp;
 	int32_t i, at;
@@ -20,7 +20,7 @@ int32_t mp_dyn_write(const char *fn, const mp_dyn_t *d)
 	memset(tab, 0, 256);
 	memset(zero, 0, 8);
 	l_labels8 = (d->l_labels + 7) / 8 * 8;
-	fwrite(MP_MPD_MAGIC, 1, 4, fp);
+	fwrite(MP_RAW_MAGIC, 1, 4, fp);
 	fwrite(&at, 4, 1, fp);
 	fwrite(&l_labels8, 8, 1, fp);
 	fwrite(&d->n_str, 4, 1, fp);
@@ -32,7 +32,7 @@ int32_t mp_dyn_write(const char *fn, const mp_dyn_t *d)
 	for (i = 0; i < d->n_str; ++i)
 		fwrite(&d->head[i].head, 1, 8, fp);
 	for (i = 1; i < d->n_lvl; ++i) {
-		const mp_lvld_t *l = &d->lvl[i];
+		const mp_lvlr_t *l = &d->lvl[i];
 		uint64_t x = (uint64_t)l->off.sz<<8 | l->off.b;
 		uint64_t y = (uint64_t)l->a.sz<<8   | l->a.b;
 		uint64_t z = (uint64_t)l->len.sz<<8 | l->len.b;
@@ -47,9 +47,9 @@ int32_t mp_dyn_write(const char *fn, const mp_dyn_t *d)
 	return 0;
 }
 
-mp_dyn_t *mp_dyn_read(const char *fn)
+mp_raw_t *mp_raw_read(const char *fn)
 {
-	mp_dyn_t *d;
+	mp_raw_t *d;
 	FILE *fp;
 	int32_t i, at;
 	uint8_t tab[256];
@@ -57,11 +57,11 @@ mp_dyn_t *mp_dyn_read(const char *fn)
 	fp = fn && strcmp(fn, "-")? fopen(fn, "rb") : stdin;
 	if (fp == 0) return 0;
 	fread(magic, 1, 4, fp);
-	if (strncmp(magic, MP_MPD_MAGIC, 4) != 0) {
+	if (strncmp(magic, MP_RAW_MAGIC, 4) != 0) {
 		fclose(fp);
 		return 0;
 	}
-	d = kom_calloc(mp_dyn_t, 1);
+	d = kom_calloc(mp_raw_t, 1);
 	fread(&at, 4, 1, fp);
 	d->at = (mp_alphabet_t)at;
 	fread(&d->l_labels, 8, 1, fp);
@@ -79,7 +79,7 @@ mp_dyn_t *mp_dyn_read(const char *fn)
 	}
 	assert(p - d->labels <= d->l_labels); // TODO: return an error, not aborting
 	for (i = 1; i < d->n_lvl; ++i) {
-		mp_lvld_t *l = &d->lvl[i];
+		mp_lvlr_t *l = &d->lvl[i];
 		uint64_t x, y, z;
 		fread(&x, 8, 1, fp);
 		fread(&y, 8, 1, fp);
@@ -92,6 +92,6 @@ mp_dyn_t *mp_dyn_read(const char *fn)
 		fread(l->len.a, 8, bpa_n64(z&0xff, z>>8), fp);
 	}
 	fclose(fp);
-	mp_dyn_index_label(d);
+	mp_raw_index_label(d);
 	return d;
 }

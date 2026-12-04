@@ -7,7 +7,7 @@ typedef struct {
 	mp_id_t nid[MP_LVL_MAX]; // incremental ID
 } mp_norm_aux_t;
 
-static void mp_norm_aux_init(const mp_dyn_t *d, mp_norm_aux_t *a)
+static void mp_norm_aux_init(const mp_raw_t *d, mp_norm_aux_t *a)
 {
 	int32_t i;
 	memset(a, 0, sizeof(*a));
@@ -19,7 +19,7 @@ static void mp_norm_aux_init(const mp_dyn_t *d, mp_norm_aux_t *a)
 	}
 }
 
-static void mp_norm_regen_recur(const mp_dyn_t *d, mp_norm_aux_t *a, int32_t lvl, mp_id_t sid)
+static void mp_norm_regen_recur(const mp_raw_t *d, mp_norm_aux_t *a, int32_t lvl, mp_id_t sid)
 {
 	int64_t is, ie, i, st, en, step;
 	if (lvl == 0 || a->o2n[lvl][sid>>1] != (mp_id_t)-1) return;
@@ -37,9 +37,9 @@ static void mp_norm_regen_recur(const mp_dyn_t *d, mp_norm_aux_t *a, int32_t lvl
 	}
 }
 
-static void mp_norm_update(mp_dyn_t *d, mp_norm_aux_t *a, int32_t lvl)
+static void mp_norm_update(mp_raw_t *d, mp_norm_aux_t *a, int32_t lvl)
 {
-	mp_lvld_t *l = &d->lvl[lvl];
+	mp_lvlr_t *l = &d->lvl[lvl];
 	mp_id_t *o2n = a->o2n[lvl], *n2o;
 	uint64_t i, n_phrase = l->off.sz - 1, k;
 	bpa_t new_off, new_a;
@@ -69,7 +69,7 @@ static void mp_norm_update(mp_dyn_t *d, mp_norm_aux_t *a, int32_t lvl)
 	if (lvl > 1) free(a->o2n[lvl-1]); // no longer needed
 }
 
-void mp_norm(mp_dyn_t *d)
+void mp_norm(mp_raw_t *d)
 {
 	int32_t i;
 	mp_norm_aux_t a;

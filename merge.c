@@ -35,7 +35,7 @@ static void group_head_by_level(re_strhead_t *r, int32_t n_str, mp_strhead_t *he
  * Merge dyn into build *
  ************************/
 
-static void mp_build_merge0(mp_pd_buf_t *pd, mp_alphabet_t at, const mp_lvld_t *ld, mp_lvlb_t *l1)
+static void mp_build_merge0(mp_pn_buf_t *pd, mp_alphabet_t at, const mp_lvlr_t *ld, mp_lvlb_t *l1)
 {
 	uint64_t i, x0, max_len, n_phrase = ld->off.sz - 1;
 	uint8_t *str;
@@ -54,12 +54,12 @@ static void mp_build_merge0(mp_pd_buf_t *pd, mp_alphabet_t at, const mp_lvld_t *
 		uint64_t j, x = bpa_get(&ld->off, i + 1);
 		for (j = 0; j < x - x0; ++j)
 			str[j] = bpa_get(&ld->a, x0 + j);
-		mp_pd_phrase0(pd, str, 0, x - x0, f0, l1);
+		mp_pn_phrase0(pd, str, 0, x - x0, f0, l1);
 		x0 = x;
 	}
 }
 
-static void mp_build_merge1(mp_pd_buf_t *pd, mp_alphabet_t at, const mp_lvld_t *ld, const mp_lvlb_t *l0, mp_lvlb_t *l1, const uint32_t *map)
+static void mp_build_merge1(mp_pn_buf_t *pd, mp_alphabet_t at, const mp_lvlr_t *ld, const mp_lvlb_t *l0, mp_lvlb_t *l1, const uint32_t *map)
 {
 	uint64_t i, x0, max_len, n_phrase = ld->off.sz - 1;
 	assert(at == MP_AT_NT);
@@ -76,18 +76,18 @@ static void mp_build_merge1(mp_pd_buf_t *pd, mp_alphabet_t at, const mp_lvld_t *
 			uint64_t t = bpa_get(&ld->a, x0 + j);
 			pd->str[n_phrase + j] = map[t>>1] << 1 | (t&1);
 		}
-		mp_pd_phrase1(pd, l0, n_phrase, n_phrase + (x - x0), l1);
+		mp_pn_phrase1(pd, l0, n_phrase, n_phrase + (x - x0), l1);
 		x0 = x;
 	}
 	assert(pd->l_str == n_phrase);
 }
 
-void mp_build_merge(mp_build_t *b, const mp_dyn_t *d)
+void mp_build_merge(mp_build_t *b, const mp_raw_t *d)
 {
 	uint64_t k, m_map = 0;
 	uint32_t *map = 0;
 	int32_t i, j;
-	mp_pd_buf_t pd;
+	mp_pn_buf_t pd;
 	re_strhead_t r;
 
 	assert(d->n_lvl < MP_LVL_MAX - 1);
@@ -119,7 +119,7 @@ void mp_build_merge(mp_build_t *b, const mp_dyn_t *d)
 	free(r.new_head);
 }
 
-mp_build_t *mp_build_from_dyn(const mp_dyn_t *d)
+mp_build_t *mp_build_from_raw(const mp_raw_t *d)
 {
 	mp_build_t *b;
 	b = mp_build_init(d->at);
@@ -135,7 +135,7 @@ void mp_build_mergeb(mp_build_t *b_dst, mp_build_t *b_src, const uint64_t *n0) /
 {
 	int32_t i, j;
 	uint32_t *map[MP_LVL_MAX];
-	mp_pd_buf_t pd;
+	mp_pn_buf_t pd;
 	mp_fp_t f0[256];
 	memset(&pd, 0, sizeof(pd));
 	memset(map, 0, sizeof(map));
@@ -154,7 +154,7 @@ void mp_build_mergeb(mp_build_t *b_dst, mp_build_t *b_src, const uint64_t *n0) /
 			memcpy(&len, a[k], 4);
 			pd.l_str = 0;
 			if (i == 1) {
-				mp_pd_phrase0(&pd, a[k] + 4, 0, len, f0, &b_dst->lvl[1]);
+				mp_pn_phrase0(&pd, a[k] + 4, 0, len, f0, &b_dst->lvl[1]);
 			} else {
 				const uint32_t *p = (const uint32_t*)(a[k] + 4);
 				uint32_t q, m = len >> 2;
@@ -164,7 +164,7 @@ void mp_build_mergeb(mp_build_t *b_dst, mp_build_t *b_src, const uint64_t *n0) /
 					if (c >= n0[i-1]) { assert(map[i-1] && c - n0[i-1] < b_src->lvl[i-1].h1->count); c = map[i-1][c - n0[i-1]]; }
 					pd.str[1 + q] = c << 1 | (p[q] & 1);
 				}
-				mp_pd_phrase1(&pd, &b_dst->lvl[i-1], 1, 1 + m, &b_dst->lvl[i]);
+				mp_pn_phrase1(&pd, &b_dst->lvl[i-1], 1, 1 + m, &b_dst->lvl[i]);
 			}
 			assert(pd.l_str == 1 && (pd.str[0] & 1) == 0);
 			map[i][k] = pd.str[0] >> 1;

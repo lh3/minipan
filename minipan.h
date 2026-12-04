@@ -13,8 +13,8 @@ typedef uint64_t mp_fp_t;
 struct mp_build_s;
 typedef struct mp_build_s mp_build_t;
 
-struct mp_dyn_s;
-typedef struct mp_dyn_s mp_dyn_t;
+struct mp_raw_s;
+typedef struct mp_raw_s mp_raw_t;
 
 typedef struct {
 	mp_alphabet_t at;
@@ -30,19 +30,19 @@ extern "C" {
 void mp_bopt_init(mp_bopt_t *bo);
 
 // in dynamic.c
-int32_t mp_dyn_label2idx(const mp_dyn_t *d, const char *label);
-int64_t mp_dyn_len(const mp_dyn_t *d, int32_t str_idx);
-int64_t mp_dyn_extract_nt(const mp_dyn_t *d, int32_t str_idx, int64_t st, int64_t en, int rev, uint8_t *str); // str[] enough to hold en-st
+int32_t mp_raw_label2idx(const mp_raw_t *d, const char *label);
+int64_t mp_raw_len(const mp_raw_t *d, int32_t str_idx);
+int64_t mp_raw_extract_nt(const mp_raw_t *d, int32_t str_idx, int64_t st, int64_t en, int rev, uint8_t *str); // str[] enough to hold en-st
 
 // in format.c
-int32_t mp_dyn_write(const char *fn, const mp_dyn_t *d);
-mp_dyn_t *mp_dyn_read(const char *fn);
+int32_t mp_raw_write(const char *fn, const mp_raw_t *d);
+mp_raw_t *mp_raw_read(const char *fn);
 
 // in merge.c
-void mp_build_merge(mp_build_t *b, const mp_dyn_t *d);
+void mp_build_merge(mp_build_t *b, const mp_raw_t *d);
 
 // in norm.c
-void mp_norm(mp_dyn_t *d);
+void mp_norm(mp_raw_t *d);
 
 #ifdef __cplusplus
 }

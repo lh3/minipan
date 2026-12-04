@@ -55,14 +55,14 @@ int main_extract(int argc, char *argv[])
 {
 	ketopt_t o = KETOPT_INIT;
 	int i, c, ret = 0;
-	mp_dyn_t *d;
+	mp_raw_t *d;
 	while ((c = ketopt(&o, argc, argv, 1, "", 0)) >= 0) {
 	}
 	if (argc - o.ind < 2) {
 		fprintf(stderr, "Usage: minipan %s <index.mpd> <reg> [...]\n", argv[0]);
 		return 1;
 	}
-	d = mp_dyn_read(argv[o.ind]);
+	d = mp_raw_read(argv[o.ind]);
 	if (d == 0) {
 		fprintf(stderr, "[E::%s] failed to open MPD file '%s'\n", __func__, argv[o.ind]);
 		return 1;
@@ -70,12 +70,12 @@ int main_extract(int argc, char *argv[])
 	for (i = o.ind + 1; i < argc; ++i) {
 		int32_t str_idx, rev;
 		int64_t st, en, len;
-		str_idx = mp_dyn_parse_reg(d, argv[i], &st, &en, &rev);
+		str_idx = mp_raw_parse_reg(d, argv[i], &st, &en, &rev);
 		if (str_idx >= 0) {
 			int64_t i;
 			uint8_t *str;
 			str = kom_calloc(uint8_t, en - st + 1);
-			len = mp_dyn_extract_nt(d, str_idx, st, en, rev, str);
+			len = mp_raw_extract_nt(d, str_idx, st, en, rev, str);
 			for (i = 0; i < len; ++i)
 				str[i] = "ACGTN"[str[i]];
 			if (!rev) printf(">%s:%ld-%ld\n", d->head[str_idx].label, (long)st + 1, (long)en);
@@ -106,21 +106,21 @@ int main_merge(int argc, char *argv[])
 		return 1;
 	}
 	for (i = o.ind; i < argc; ++i) {
-		mp_dyn_t *d = mp_dyn_read(argv[i]);
+		mp_raw_t *d = mp_raw_read(argv[i]);
 		if (d == 0) {
 			fprintf(stderr, "[E::%s] failed to open MPD file '%s'\n", __func__, argv[i]);
 			return 1;
 		}
 		if (b == 0) b = mp_build_init(d->at);
 		mp_build_merge(b, d);
-		mp_dyn_destroy(d);
+		mp_raw_destroy(d);
 		if (kom_verbose >= 3)
 			fprintf(stderr, "[M::%s] processed MPD file '%s'\n", __func__, argv[i]);
 	}
 	if (fn_out) {
-		mp_dyn_t *d = mp_dyn_from_build(b); // b is destroyed here
-		mp_dyn_write(fn_out, d);
-		mp_dyn_destroy(d);
+		mp_raw_t *d = mp_raw_from_build(b); // b is destroyed here
+		mp_raw_write(fn_out, d);
+		mp_raw_destroy(d);
 	}
 	return 0;
 }
@@ -130,7 +130,7 @@ int main_norm(int argc, char *argv[])
 	ketopt_t o = KETOPT_INIT;
 	int c;
 	char *fn_out = 0;
-	mp_dyn_t *d;
+	mp_raw_t *d;
 	while ((c = ketopt(&o, argc, argv, 1, "o:", 0)) >= 0) {
 		if (c == 'o') fn_out = o.arg;
 	}
@@ -138,14 +138,14 @@ int main_norm(int argc, char *argv[])
 		fprintf(stderr, "Usage: minipan %s [-o FILE] <idx.mpd>\n", argv[0]);
 		return 1;
 	}
-	d = mp_dyn_read(argv[o.ind]);
+	d = mp_raw_read(argv[o.ind]);
 	if (d == 0) {
 		fprintf(stderr, "[E::%s] failed to open MPD file '%s'\n", __func__, argv[o.ind]);
 		return 1;
 	}
 	mp_norm(d);
-	mp_dyn_infer_len(d);
-	if (fn_out) mp_dyn_write(fn_out, d);
-	mp_dyn_destroy(d);
+	mp_raw_infer_len(d);
+	if (fn_out) mp_raw_write(fn_out, d);
+	mp_raw_destroy(d);
 	return 0;
 }
