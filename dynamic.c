@@ -3,9 +3,31 @@
 #include "mppriv.h"
 #include "kommon.h"
 #include "khashl.h"
-KHASHL_MAP_INIT(KH_LOCAL, mp_strmap_t, mp_strmap, const char*, int32_t, kh_hash_str, kh_eq_str)
+KHASHL_MAP_INIT(KH_LOCAL, strmap_t, strmap, const char*, int64_t, kh_hash_str, kh_eq_str)
 
 static int mp_alphabet_size[5] = { 0xffff, 5, 22, 255, 256 };
+
+/*****************
+ * Expose strmap *
+ *****************/
+
+void *mp_strmap_init(void) { return strmap_init(); }
+void mp_strmap_destroy(void *h) { strmap_destroy((strmap_t*)h); }
+uint32_t mp_strmap_size(void *h) { return kh_size((strmap_t*)h); }
+
+int64_t mp_strmap_get(void *h_, const char *s)
+{
+	strmap_t *h = (strmap_t*)h_;
+	khint_t k = strmap_get(h, s);
+	return k == kh_end(h)? -1 : kh_val(h, k);
+}
+
+void mp_strmap_put(void *h_, const char *s, int64_t v, int *absent)
+{
+	strmap_t *h = (strmap_t*)h_;
+	khint_t k = strmap_put(h, s, absent);
+	kh_val(h, k) = v;
+}
 
 /************************
  * Grammar construction *
@@ -50,13 +72,13 @@ void mp_build_add_label(mp_build_t *b, const char *label, uint64_t head)
 
 int32_t mp_dyn_index_label(mp_dyn_t *d)
 {
-	mp_strmap_t *h;
+	strmap_t *h;
 	int32_t i, n_dup = 0;
-	if (d->h) mp_strmap_destroy(d->h); // this requires d->h must be allocated from mp_strmap_init()
-	h = mp_strmap_init();
+	if (d->h) strmap_destroy(d->h); // this requires d->h must be allocated from strmap_init()
+	h = strmap_init();
 	for (i = 0; i < d->n_str; ++i) {
 		int absent;
-		khint_t k = mp_strmap_put(h, d->head[i].label, &absent);
+		khint_t k = strmap_put(h, d->head[i].label, &absent);
 		if (!absent) ++n_dup;
 		else kh_val(h, k) = i;
 	}
@@ -139,7 +161,7 @@ mp_dyn_t *mp_dyn_from_build(mp_build_t *b) // b is destroy after the call
 void mp_dyn_destroy(mp_dyn_t *d)
 {
 	int32_t i;
-	if (d->h) mp_strmap_destroy(d->h);
+	if (d->h) strmap_destroy(d->h);
 	for (i = 0; i < d->n_lvl; ++i) {
 		free(d->lvl[i].off.a);
 		free(d->lvl[i].a.a);
@@ -253,8 +275,8 @@ int64_t mp_dyn_len(const mp_dyn_t *d, int32_t i)
 
 int32_t mp_dyn_label2idx(const mp_dyn_t *d, const char *label)
 {
-	mp_strmap_t *h = (mp_strmap_t*)d->h;
-	khint_t k = mp_strmap_get(h, label);
+	strmap_t *h = (strmap_t*)d->h;
+	khint_t k = strmap_get(h, label);
 	return k == kh_end(h)? -1 : kh_val(h, k);
 }
 
@@ -271,4 +293,40 @@ int64_t mp_dyn_extract_nt(const mp_dyn_t *d, int32_t str_idx, int64_t st, int64_
 	head = d->head[str_idx].head;
 	mp_dyn_extract_nt_recur(d, head&0xff, head>>9, st1, en1, (head>>8&1) ^ !!rev, str);
 	return en - st;
+}
+
+/******************
+ * Reorder labels *
+ ******************/
+
+void mp_dyn_reorder_label(mp_dyn_t *d, char **label)
+{
+	int32_t i;
+	strmap_t *h;
+	char *p;
+	mp_strhead_t *new_head;
+	h = strmap_init();
+	for (i = 0; i < d->n_str; ++i) {
+		int absent;
+		khint_t k = strmap_put(h, label[i], &absent);
+		kh_val(h, k) = i;
+		assert(absent == 1); // otherwise, duplicates
+	}
+	for (i = 0; i < d->n_str; ++i) {
+		khint_t k = strmap_get(h, d->head[i].label);
+		assert(k != kh_end(h));
+		kh_val(h, k) = i;
+	}
+	new_head = kom_calloc(mp_strhead_t, d->n_str);
+	for (i = 0, p = d->labels; i < d->n_str; ++i) {
+		int32_t len = strlen(label[i]);
+		khint_t k = strmap_get(h, label[i]);
+		new_head[i].head = d->head[kh_val(h, k)].head;
+		memcpy(p, label[i], len + 1);
+		new_head[i].label = p;
+		p += len + 1;
+	}
+	strmap_destroy(h);
+	free(d->head);
+	d->head = new_head;
 }

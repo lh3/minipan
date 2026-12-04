@@ -3,7 +3,7 @@ CFLAGS=		-std=c99 -g -Wall -O3
 CPPFLAGS=
 LDFLAGS=
 INCLUDES=
-LOBJS=		kommon.o kthread.o bytesmap.o parse.o parse-dna.o dynamic.o format.o misc.o \
+LOBJS=		kommon.o kthread.o bytesmap.o option.o parse.o parse-dna.o dynamic.o format.o misc.o \
 			merge.o norm.o build.o
 AOBJS=
 MALLOC_O=	mimalloc.o
@@ -45,13 +45,17 @@ depend:
 
 # DO NOT DELETE
 
-build.o: mppriv.h minipan.h bytesmap.h bpa.h kommon.h ketopt.h kseq.h
+build.o: mppriv.h minipan.h bytesmap.h bpa.h kommon.h ketopt.h kthread.h
+build.o: kseq.h
 bytesmap.o: bytesmap.h kommon.h
 dynamic.o: mppriv.h minipan.h bytesmap.h bpa.h kommon.h khashl.h
 format.o: mppriv.h minipan.h bytesmap.h bpa.h kommon.h
 kommon.o: kommon.h
 kthread.o: kthread.h
-main.o: minipan.h kommon.h ketopt.h
+main.o: mppriv.h minipan.h bytesmap.h bpa.h kommon.h ketopt.h
+merge.o: mppriv.h minipan.h bytesmap.h bpa.h kommon.h
 misc.o: mppriv.h minipan.h bytesmap.h bpa.h kommon.h
+norm.o: mppriv.h minipan.h bytesmap.h bpa.h kommon.h
+option.o: mppriv.h minipan.h bytesmap.h bpa.h
 parse-dna.o: mppriv.h minipan.h bytesmap.h bpa.h kommon.h xxh-lite.h
 parse.o: kommon.h mppriv.h minipan.h bytesmap.h bpa.h xxh-lite.h

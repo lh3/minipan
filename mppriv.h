@@ -68,13 +68,20 @@ void mp_pd_phrase1(mp_pd_buf_t *pd, const mp_lvlb_t *l0, uint64_t st, uint64_t e
 mp_build_t *mp_build_init(mp_alphabet_t at);
 void mp_build_destroy(mp_build_t *b);
 void mp_build_add_label(mp_build_t *b, const char *label, uint64_t head);
-mp_build_t *mp_build_from_dyn(const mp_dyn_t *d);
 mp_dyn_t *mp_dyn_from_build(mp_build_t *b); // b is destroy after the call
 void mp_dyn_infer_len(mp_dyn_t *d); // assuming lvl[].off and lvl[].a are set
 int32_t mp_dyn_index_label(mp_dyn_t *d);
 void mp_dyn_destroy(mp_dyn_t *d);
+void mp_dyn_reorder_label(mp_dyn_t *d, char **label);
+
+void *mp_strmap_init(void);
+void mp_strmap_destroy(void *h);
+uint32_t mp_strmap_size(void *h);
+int64_t mp_strmap_get(void *h_, const char *s);
+void mp_strmap_put(void *h, const char *s, int64_t v, int *absent);
 
 // in merge.c
+mp_build_t *mp_build_from_dyn(const mp_dyn_t *d);
 void mp_build_mergeb(mp_build_t *b_dst, mp_build_t *b_src); // merge b_src->lvl[].h1 into b_dst->lvl[].h1 and destroy b_src
 
 // in misc.c

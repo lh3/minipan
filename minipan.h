@@ -19,7 +19,7 @@ typedef struct mp_dyn_s mp_dyn_t;
 typedef struct {
 	mp_alphabet_t at;
 	int32_t n_thread;
-	int64_t batch_size, batch_size0;
+	int64_t batch_size;
 } mp_bopt_t;
 
 #ifdef __cplusplus
