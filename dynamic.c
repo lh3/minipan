@@ -27,7 +27,7 @@ void mp_build_destroy(mp_build_t *b)
 	free(b->head);
 	for (i = 0; i < b->n_lvl; ++i) {
 		mp_lvlb_t *l = &b->lvl[i];
-		if (l->h0) htb_destroy((htb_map_t*)l->h0);
+		if (l->h0) htb_destroy(l->h0);
 		if (l->h1) htb_destroy(l->h1);
 		free((mp_fp_t*)l->f0);
 		free(l->f1);
@@ -70,12 +70,12 @@ static void mp_dyn_b2d1(const mp_lvlb_t *b, mp_lvld_t *d, int is0, uint64_t n_id
 {
 	uint64_t i, off;
 	htb_uint8_p *a;
-	uint64_t tot = is0? b->h0->len : b->h0->len / 4;
+	uint64_t tot = is0? b->h1->len : b->h1->len / 4;
 	bpa_init(&d->a, mp_ceil_log2_u64(n_id), tot);
-	bpa_init(&d->off, mp_ceil_log2_u64(tot + 1), b->h0->count + 1);
-	a = kom_calloc(htb_uint8_p, b->h0->count);
-	htb_get_array(b->h0, a);
-	for (i = 0, off = 0; i < b->h0->count; ++i) {
+	bpa_init(&d->off, mp_ceil_log2_u64(tot + 1), b->h1->count + 1);
+	a = kom_calloc(htb_uint8_p, b->h1->count);
+	htb_get_array(b->h1, a);
+	for (i = 0, off = 0; i < b->h1->count; ++i) {
 		uint32_t j, len;
 		bpa_set0(&d->off, i, off);
 		memcpy(&len, a[i], 4);
@@ -121,17 +121,17 @@ mp_dyn_t *mp_dyn_from_build(mp_build_t *b) // b is destroy after the call
 
 	for (i = 0; i < b->n_lvl; ++i) {
 		free(b->lvl[i].f0); free(b->lvl[i].f1); // fingerprints are not needed for conversion
-		if (b->lvl[i].h1) htb_destroy(b->lvl[i].h1); // NB: this function operates on mp_lvlb_t::h0 ONLY
+		if (b->lvl[i].h0) htb_destroy(b->lvl[i].h0); // NB: this function operates on mp_lvlb_t::h1 ONLY
 	}
 
 	mp_dyn_b2d1(&b->lvl[1], &d->lvl[1], 1, mp_alphabet_size[(int)b->at]);
-	n_id_prev = b->lvl[1].h0->count;
-	htb_destroy(b->lvl[1].h0);
+	n_id_prev = b->lvl[1].h1->count;
+	htb_destroy(b->lvl[1].h1);
 	for (i = 2; i < b->n_lvl; ++i) {
-		if (b->lvl[i].h0 == 0 || b->lvl[i].h0->count == 0) break;
+		if (b->lvl[i].h1 == 0 || b->lvl[i].h1->count == 0) break;
 		mp_dyn_b2d1(&b->lvl[i], &d->lvl[i], 0, n_id_prev << 1);
-		n_id_prev = b->lvl[i].h0->count;
-		htb_destroy(b->lvl[i].h0);
+		n_id_prev = b->lvl[i].h1->count;
+		htb_destroy(b->lvl[i].h1);
 	}
 	d->n_lvl = i;
 	free(b);

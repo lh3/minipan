@@ -137,9 +137,8 @@ void mp_build_mergeb(mp_build_t *b_dst, mp_build_t *b_src)
 	mp_dyn_t *d;
 	for (i = 0; i < b_src->n_lvl; ++i) {
 		mp_lvlb_t *l = &b_src->lvl[i];
-		l->h0 = l->h1, l->h1 = 0; // mp_dyn_from_build() operates on h0 only
 		free(l->f1);
-		l->f0 = l->f1 = 0;
+		l->f0 = l->f1 = 0, l->h0 = 0; // ::f0 and ::h0 are not touched
 	}
 	d = mp_dyn_from_build(b_src);
 	mp_build_merge(b_dst, d);

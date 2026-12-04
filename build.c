@@ -56,8 +56,6 @@ int main_build0(int argc, char *argv[])
 		mp_build_add_label(b, ks->name.s, x);
 		fprintf(stderr, "%s\t%d\n", ks->name.s, (int)x&0xff);
 	}
-	for (i = 0; i < b->n_lvl; ++i)
-		b->lvl[i].h0 = b->lvl[i].h1, b->lvl[i].h1 = 0;
 	d = mp_dyn_from_build(b); // b is destroyed here
 	if (fn_out) mp_dyn_write(fn_out, d);
 
