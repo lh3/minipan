@@ -115,7 +115,7 @@ mp_dyn_t *mp_build_file(const mp_bopt_t *opt, mp_build_t *b0, const char *fn)
 	pl.b0 = b0;
 	pl.ks = kseq_init(pl.fp);
 
-	if (opt->n_thread == 1) {
+	if (opt->n_thread <= 1) { // single-threaded mode
 		while (kseq_read(pl.ks) >= 0) {
 			uint64_t x;
 			if (pl.ks->seq.l == 0) continue;
@@ -126,7 +126,7 @@ mp_dyn_t *mp_build_file(const mp_bopt_t *opt, mp_build_t *b0, const char *fn)
 			mp_build_add_label(pl.b0, pl.ks->name.s, x);
 		}
 		d = mp_dyn_from_build(pl.b0);
-	} else {
+	} else { // multi-threaded mode
 		pl.h = mp_strmap_init();
 		kt_pipeline(pl_thread, worker_pipeline, &pl, 2);
 		mp_strmap_destroy(pl.h);
