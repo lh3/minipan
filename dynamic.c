@@ -120,19 +120,18 @@ mp_dyn_t *mp_dyn_from_build(mp_build_t *b) // b is destroy after the call
 	free(b->head);
 
 	for (i = 0; i < b->n_lvl; ++i) {
-		free((void*)b->lvl[i].f0);
-		free(b->lvl[i].f1);
-		if (b->lvl[i].h1) htb_destroy(b->lvl[i].h1);
+		free(b->lvl[i].f0); free(b->lvl[i].f1); // fingerprints are not needed for conversion
+		if (b->lvl[i].h1) htb_destroy(b->lvl[i].h1); // NB: this function operates on mp_lvlb_t::h0 ONLY
 	}
 
 	mp_dyn_b2d1(&b->lvl[1], &d->lvl[1], 1, mp_alphabet_size[(int)b->at]);
 	n_id_prev = b->lvl[1].h0->count;
-	htb_destroy((htb_map_t*)b->lvl[1].h0);
+	htb_destroy(b->lvl[1].h0);
 	for (i = 2; i < b->n_lvl; ++i) {
 		if (b->lvl[i].h0 == 0 || b->lvl[i].h0->count == 0) break;
 		mp_dyn_b2d1(&b->lvl[i], &d->lvl[i], 0, n_id_prev << 1);
 		n_id_prev = b->lvl[i].h0->count;
-		htb_destroy((htb_map_t*)b->lvl[i].h0);
+		htb_destroy(b->lvl[i].h0);
 	}
 	d->n_lvl = i;
 	free(b);

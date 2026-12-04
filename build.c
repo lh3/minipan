@@ -67,7 +67,7 @@ int main_build0(int argc, char *argv[])
 }
 
 typedef struct {
-	const mp_bopt_t *bo;
+	const mp_bopt_t *opt;
 	mp_build_t *b0;
 	gzFile fp;
 	kseq_t *ks;
@@ -104,6 +104,7 @@ static void worker_for_build(void *data, long i, int tid)
 static void *worker_pipeline(void *shared, int step, void *in)
 {
     pipeline_t *p = (pipeline_t*)shared;
+	const mp_bopt_t *opt = p->opt;
 	if (step == 0) { // read sequences
 		int64_t len = 0;
 		step_t *s = kom_calloc(step_t, 1);
@@ -121,39 +122,46 @@ static void *worker_pipeline(void *shared, int step, void *in)
 			q->str = kom_malloc(uint8_t, q->l_str);
 			memcpy(q->str, p->ks->seq.s, q->l_str);
 			len += q->l_str;
-			if (len >= p->bo->batch_size)
+			if (len >= p->opt->batch_size)
 				break;
 		}
-		if (len > 0) return s;
-		else free(s);
-	} else if (step == 1) {
-		step_t *s = (step_t*)in;
-		int32_t i, j;
-		s->b = kom_malloc(mp_build_t*, p->bo->n_thread);
-		for (i = 0; i < p->bo->n_thread; ++i) {
-			s->b[i] = mp_build_init(p->bo->at);
-			for (j = 0; j < MP_LVL_MAX; ++j) {
-				s->b[i]->lvl[j].h0 = p->b0->lvl[j].h1;
-				s->b[i]->lvl[j].f0 = p->b0->lvl[j].f1;
+		if (len > 0) {
+			int32_t i, j;
+			s->b = kom_malloc(mp_build_t*, opt->n_thread);
+			for (i = 0; i < opt->n_thread; ++i) {
+				s->b[i] = mp_build_init(opt->at);
+				for (j = 0; j < MP_LVL_MAX; ++j) {
+					s->b[i]->lvl[j].h0 = p->b0->lvl[j].h1;
+					s->b[i]->lvl[j].f0 = p->b0->lvl[j].f1;
+				}
 			}
-		}
-		kt_for(p->bo->n_thread, worker_for_build, in, s->n_str);
+			return s;
+		} else free(s);
+	} else if (step == 1) {
+		int32_t i;
+		step_t *s = (step_t*)in;
+		kt_for(opt->n_thread, worker_for_build, in, s->n_str);
+		for (i = 0; i < opt->n_thread; ++i)
+			mp_build_mergeb(p->b0, s->b[i]);
+		for (i = 0; i < s->n_str; ++i)
+			free(s->str[i].str);
+		free(s->b); free(s->str); free(s);
 	}
 	return 0;
 }
 
-int32_t mp_build_file(const mp_bopt_t *bo, mp_build_t *b0, const char *fn)
+int32_t mp_build_file(const mp_bopt_t *opt, mp_build_t *b0, const char *fn)
 {
 	int32_t pl_thread;
 	pipeline_t pl;
 	memset(&pl, 0, sizeof(pl));
-	pl.bo = bo;
+	pl.opt = opt;
 	pl.fp = strcmp(fn, "-") == 0? gzdopen(0, "rb") : gzopen(fn, "rb");
 	if (pl.fp == 0) return -1;
-	pl_thread = bo->n_thread == 1? 1 : 2;
+	pl_thread = opt->n_thread == 1? 1 : 2;
 	pl.b0 = b0;
 	pl.ks = kseq_init(pl.fp);
-	if (bo->batch_size0 > 0) { // TODO: not implemented yet
+	if (opt->batch_size0 > 0) { // TODO: not implemented yet
 	}
 	kt_pipeline(pl_thread, worker_pipeline, &pl, 2);
 	kseq_destroy(pl.ks);

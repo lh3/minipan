@@ -74,6 +74,9 @@ void mp_dyn_infer_len(mp_dyn_t *d); // assuming lvl[].off and lvl[].a are set
 int32_t mp_dyn_index_label(mp_dyn_t *d);
 void mp_dyn_destroy(mp_dyn_t *d);
 
+// in merge.c
+void mp_build_mergeb(mp_build_t *b_dst, mp_build_t *b_src); // merge b_src->lvl[].h1 into b_dst->lvl[].h1 and destroy b_src
+
 // in misc.c
 int32_t mp_dyn_parse_reg(const mp_dyn_t *d, const char *s, int64_t *st, int64_t *en, int *rev);
 

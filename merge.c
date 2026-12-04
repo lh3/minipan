@@ -3,6 +3,38 @@
 #include "mppriv.h"
 #include "kommon.h"
 
+/*****************
+ * Name grouping *
+ *****************/
+
+typedef struct {
+	int32_t *hi, nh_acc[MP_LVL_MAX+1];
+	uint64_t *new_head;
+} re_strhead_t;
+
+static void group_head_by_level(re_strhead_t *r, int32_t n_str, mp_strhead_t *head)
+{
+	int32_t i, nh[MP_LVL_MAX];
+	r->new_head = kom_calloc(uint64_t, n_str);
+	r->hi = kom_calloc(int32_t, n_str);
+	memset(nh, 0, sizeof(int32_t) * MP_LVL_MAX);
+	for (i = 0; i < n_str; ++i)
+		++nh[head[i].head & 0xff];
+	for (i = 1, r->nh_acc[0] = 0; i < MP_LVL_MAX; ++i) // accumulative count
+		r->nh_acc[i] = r->nh_acc[i-1] + nh[i-1];
+	memset(nh, 0, sizeof(int32_t) * MP_LVL_MAX);
+	for (i = 0; i < n_str; ++i) {
+		int32_t lvl = head[i].head & 0xff;
+		r->hi[i] = r->nh_acc[lvl] + nh[lvl]; // the updated d->head[i].head is stored at new_head[hi[i]]
+		r->new_head[r->hi[i]] = head[i].head;
+		++nh[lvl];
+	}
+}
+
+/************************
+ * Merge dyn into build *
+ ************************/
+
 static void mp_build_merge0(mp_pd_buf_t *pd, mp_alphabet_t at, const mp_lvld_t *ld, mp_lvlb_t *l1)
 {
 	uint64_t i, x0, max_len, n_phrase = ld->off.sz - 1;
@@ -54,25 +86,12 @@ void mp_build_merge(mp_build_t *b, const mp_dyn_t *d)
 {
 	uint64_t k, m_map = 0;
 	uint32_t *map = 0;
-	int32_t i, j, *hi, nh[MP_LVL_MAX], nh_acc[MP_LVL_MAX+1];
-	uint64_t *new_head;
+	int32_t i, j;
 	mp_pd_buf_t pd;
+	re_strhead_t r;
 
 	assert(d->n_lvl < MP_LVL_MAX - 1);
-	new_head = kom_calloc(uint64_t, d->n_str);
-	hi = kom_calloc(int32_t, d->n_str);
-	memset(nh, 0, sizeof(int32_t) * MP_LVL_MAX);
-	for (i = 0; i < d->n_str; ++i)
-		++nh[d->head[i].head & 0xff];
-	for (i = 1, nh_acc[0] = 0; i < MP_LVL_MAX; ++i) // accumulative count
-		nh_acc[i] = nh_acc[i-1] + nh[i-1];
-	memset(nh, 0, sizeof(int32_t) * MP_LVL_MAX);
-	for (i = 0; i < d->n_str; ++i) {
-		int32_t lvl = d->head[i].head & 0xff;
-		hi[i] = nh_acc[lvl] + nh[lvl]; // the updated d->head[i].head is stored at new_head[hi[i]]
-		new_head[hi[i]] = d->head[i].head;
-		++nh[lvl];
-	}
+	group_head_by_level(&r, d->n_str, d->head);
 
 	memset(&pd, 0, sizeof(pd));
 	for (i = 1; i < d->n_lvl; ++i) {
@@ -86,18 +105,18 @@ void mp_build_merge(mp_build_t *b, const mp_dyn_t *d)
 			assert((pd.str[k] & 1) == 0);
 			map[k] = pd.str[k] >> 1;
 		}
-		for (j = nh_acc[i]; j < nh_acc[i+1]; ++j) // update head
-			new_head[j] = (uint64_t)map[new_head[j]>>9] << 9 | (new_head[j] & 0x1ff);
+		for (j = r.nh_acc[i]; j < r.nh_acc[i+1]; ++j) // update head
+			r.new_head[j] = (uint64_t)map[r.new_head[j]>>9] << 9 | (r.new_head[j] & 0x1ff);
 	}
 	b->n_lvl = b->n_lvl > d->n_lvl? b->n_lvl : d->n_lvl;
 	for (i = 0; i < d->n_str; ++i) // keep string labels in order
-		mp_build_add_label(b, d->head[i].label, new_head[hi[i]]);
+		mp_build_add_label(b, d->head[i].label, r.new_head[r.hi[i]]);
 
 	free(map);
 	free(pd.str);
 	free(pd.buf);
-	free(hi);
-	free(new_head);
+	free(r.hi);
+	free(r.new_head);
 }
 
 mp_build_t *mp_build_from_dyn(const mp_dyn_t *d)
@@ -106,4 +125,23 @@ mp_build_t *mp_build_from_dyn(const mp_dyn_t *d)
 	b = mp_build_init(d->at);
 	mp_build_merge(b, d);
 	return b;
+}
+
+/**************************
+ * Merge build into build *
+ **************************/
+
+void mp_build_mergeb(mp_build_t *b_dst, mp_build_t *b_src)
+{
+	int32_t i;
+	mp_dyn_t *d;
+	for (i = 0; i < b_src->n_lvl; ++i) {
+		mp_lvlb_t *l = &b_src->lvl[i];
+		l->h0 = l->h1, l->h1 = 0; // mp_dyn_from_build() operates on h0 only
+		free(l->f1);
+		l->f0 = l->f1 = 0;
+	}
+	d = mp_dyn_from_build(b_src);
+	mp_build_merge(b_dst, d);
+	mp_dyn_destroy(d);
 }
