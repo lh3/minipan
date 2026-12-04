@@ -15,7 +15,6 @@ static int usage(FILE *fp, int is_long)
 {
 	fprintf(fp, "Usage: minipan <command> <arguments>\n");
 	fprintf(fp, "Commands:\n");
-	fprintf(fp, "  build0     build archive on a single thread (for testing)\n");
 	fprintf(fp, "  build      build archive (not implemented)\n");
 	fprintf(fp, "  merge      merge archives\n");
 	fprintf(fp, "  norm       normalize an archive\n");
@@ -29,11 +28,10 @@ int main(int argc, char *argv[])
 	int ret = 0;
 	kom_realtime();
 	if (argc == 1) return usage(stdout, 0);
-	else if (strcmp(argv[1], "build") == 0) ret = main_build(argc-1, argv+1);
-	else if (strcmp(argv[1], "build0") == 0) ret = main_build0(argc-1, argv+1);
+	else if (strcmp(argv[1], "build") == 0 || strcmp(argv[1], "b") == 0) ret = main_build(argc-1, argv+1);
 	else if (strcmp(argv[1], "extract") == 0 || strcmp(argv[1], "e") == 0) ret = main_extract(argc-1, argv+1);
 	else if (strcmp(argv[1], "merge") == 0 || strcmp(argv[1], "m") == 0) ret = main_merge(argc-1, argv+1);
-	else if (strcmp(argv[1], "norm") == 0) ret = main_norm(argc-1, argv+1);
+	else if (strcmp(argv[1], "norm") == 0 || strcmp(argv[1], "n") == 0) ret = main_norm(argc-1, argv+1);
 	else if (strcmp(argv[1], "version") == 0) {
 		printf("%s\n", MP_VERSION);
 		return 0;
