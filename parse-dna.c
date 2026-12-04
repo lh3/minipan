@@ -92,16 +92,19 @@ void mp_pd_phrase0(mp_pd_buf_t *pd, const uint8_t *str, uint64_t st, uint64_t en
 
 void mp_pd_parse0(mp_pd_buf_t *pd, uint64_t len, const uint8_t *str, const uint64_t *f0, mp_lvlb_t *l1)
 {
-	uint64_t i, i0 = 0;
+	uint64_t i, j, i0 = 0, tab[25];
 	pd->l_str = 0;
 	if (l1->h1 == 0) l1->h1 = htb_init(2, 20);
 	if (len >= 4) {
 		uint64_t h[3];
-		h[1] = mp_pd_gap_hash0(str[0], str[1], f0);
-		h[2] = mp_pd_gap_hash0(str[1], str[2], f0);
+		for (i = 0; i < 5; ++i)
+			for (j = 0; j < 5; ++j)
+				tab[i * 5 + j] = mp_pd_gap_hash0(i, j, f0);
+		h[1] = tab[str[0] * 5 + str[1]];
+		h[2] = tab[str[1] * 5 + str[2]];
 		for (i = 3; i < len; ++i) {
 			h[0] = h[1], h[1] = h[2];
-			h[2] = mp_pd_gap_hash0(str[i-1], str[i], f0); // TODO: we can skip homopolymer runs; probably negligible in practice
+			h[2] = tab[str[i-1] * 5 + str[i]];
 			if (h[1] < h[0] && h[1] < h[2]) { // cut at offset i
 				mp_pd_phrase0(pd, str, i0, i - 1, f0, l1);
 				i0 = i - 1;
