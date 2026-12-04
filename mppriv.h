@@ -82,7 +82,7 @@ void mp_strmap_put(void *h, const char *s, int64_t v, int *absent);
 
 // in merge.c
 mp_build_t *mp_build_from_dyn(const mp_dyn_t *d);
-void mp_build_mergeb(mp_build_t *b_dst, mp_build_t *b_src); // merge b_src->lvl[].h1 into b_dst->lvl[].h1 and destroy b_src
+void mp_build_mergeb(mp_build_t *b_dst, mp_build_t *b_src, const uint64_t *n0); // n0[i]: #phrases at level i of b_dst when b_src was parsed
 
 // in misc.c
 int32_t mp_dyn_parse_reg(const mp_dyn_t *d, const char *s, int64_t *st, int64_t *en, int *rev);

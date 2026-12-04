@@ -131,16 +131,55 @@ mp_build_t *mp_build_from_dyn(const mp_dyn_t *d)
  * Merge build into build *
  **************************/
 
-void mp_build_mergeb(mp_build_t *b_dst, mp_build_t *b_src)
+void mp_build_mergeb(mp_build_t *b_dst, mp_build_t *b_src, const uint64_t *n0) // n0[i]: #phrases at level i of b_dst when b_src was parsed
 {
-	int32_t i;
-	mp_dyn_t *d;
-	for (i = 0; i < b_src->n_lvl; ++i) {
-		mp_lvlb_t *l = &b_src->lvl[i];
-		free(l->f1);
-		l->f0 = l->f1 = 0, l->h0 = 0; // ::f0 and ::h0 are not touched
+	int32_t i, j;
+	uint32_t *map[MP_LVL_MAX];
+	mp_pd_buf_t pd;
+	mp_fp_t f0[256];
+	memset(&pd, 0, sizeof(pd));
+	memset(map, 0, sizeof(map));
+	mp_gen_fp0(256, f0);
+	for (i = 1; i < b_src->n_lvl; ++i) {
+		mp_lvlb_t *ls = &b_src->lvl[i];
+		uint64_t k, n = ls->h1? ls->h1->count : 0;
+		htb_uint8_p *a;
+		if (n == 0) continue; // no new phrase at this level; higher levels may still have some
+		if (b_dst->lvl[i].h1 == 0) b_dst->lvl[i].h1 = htb_init(2, 20);
+		a = kom_calloc(htb_uint8_p, n);
+		htb_get_array(ls->h1, a);
+		map[i] = kom_malloc(uint32_t, n);
+		for (k = 0; k < n; ++k) {
+			uint32_t len;
+			memcpy(&len, a[k], 4);
+			pd.l_str = 0;
+			if (i == 1) {
+				mp_pd_phrase0(&pd, a[k] + 4, 0, len, f0, &b_dst->lvl[1]);
+			} else {
+				const uint32_t *p = (const uint32_t*)(a[k] + 4);
+				uint32_t q, m = len >> 2;
+				kom_grow(uint32_t, pd.str, m + 1, pd.m_str);
+				for (q = 0; q < m; ++q) {
+					uint32_t c = p[q] >> 1;
+					if (c >= n0[i-1]) { assert(map[i-1] && c - n0[i-1] < b_src->lvl[i-1].h1->count); c = map[i-1][c - n0[i-1]]; }
+					pd.str[1 + q] = c << 1 | (p[q] & 1);
+				}
+				mp_pd_phrase1(&pd, &b_dst->lvl[i-1], 1, 1 + m, &b_dst->lvl[i]);
+			}
+			assert(pd.l_str == 1 && (pd.str[0] & 1) == 0);
+			map[i][k] = pd.str[0] >> 1;
+		}
+		free(a);
 	}
-	d = mp_dyn_from_build(b_src);
-	mp_build_merge(b_dst, d);
-	mp_dyn_destroy(d);
+	for (j = 0; j < b_src->n_str; ++j) {
+		uint64_t h = b_src->head[j].head, id = h >> 9;
+		int32_t l = h & 0xff;
+		if (id >= n0[l]) { assert(map[l]); id = map[l][id - n0[l]]; }
+		mp_build_add_label(b_dst, b_src->head[j].label, id << 9 | (h & 0x1ff));
+	}
+	b_dst->n_lvl = b_dst->n_lvl > b_src->n_lvl? b_dst->n_lvl : b_src->n_lvl;
+	for (i = 0; i < MP_LVL_MAX; ++i) free(map[i]);
+	free(pd.str); free(pd.buf);
+	mp_build_destroy(b_src); // frees ::h1 and ::f1 only
+	free(b_src);
 }

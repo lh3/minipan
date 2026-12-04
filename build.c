@@ -58,6 +58,7 @@ static void *worker_pipeline(void *shared, int step, void *in)
 			char *label;
 			lstr_t *q;
 			int32_t absent;
+			if (p->ks->seq.l == 0) continue; // skip empty records, as the single-threaded path does
 			kom_grow(char*, p->label, p->n_label, p->m_label);
 			kom_grow(lstr_t, s->str, s->n_str, s->m_str);
 			label = kom_strdup(p->ks->name.s);
@@ -76,24 +77,25 @@ static void *worker_pipeline(void *shared, int step, void *in)
 			if (len >= p->opt->batch_size)
 				break;
 		}
-		if (len > 0) {
-			int32_t i, j;
-			s->b = kom_malloc(mp_build_t*, opt->n_thread);
-			for (i = 0; i < opt->n_thread; ++i) {
-				s->b[i] = mp_build_init(opt->at);
-				for (j = 0; j < MP_LVL_MAX; ++j) {
-					s->b[i]->lvl[j].h0 = p->b0->lvl[j].h1;
-					s->b[i]->lvl[j].f0 = p->b0->lvl[j].f1;
-				}
-			}
-			return s;
-		} else free(s);
+		if (s->n_str > 0) return s;
+		free(s);
 	} else if (step == 1) {
-		int32_t i;
+		int32_t i, j;
+		uint64_t n0[MP_LVL_MAX];
 		step_t *s = (step_t*)in;
+		for (j = 0; j < MP_LVL_MAX; ++j) // the global grammar is not changing now: the previous batch has been merged
+			n0[j] = p->b0->lvl[j].h1? p->b0->lvl[j].h1->count : 0;
+		s->b = kom_malloc(mp_build_t*, opt->n_thread);
+		for (i = 0; i < opt->n_thread; ++i) {
+			s->b[i] = mp_build_init(opt->at);
+			for (j = 0; j < MP_LVL_MAX; ++j) {
+				s->b[i]->lvl[j].h0 = p->b0->lvl[j].h1;
+				s->b[i]->lvl[j].f0 = p->b0->lvl[j].f1;
+			}
+		}
 		kt_for(opt->n_thread, worker_for_build, in, s->n_str);
 		for (i = 0; i < opt->n_thread; ++i)
-			mp_build_mergeb(p->b0, s->b[i]);
+			mp_build_mergeb(p->b0, s->b[i], n0);
 		for (i = 0; i < s->n_str; ++i)
 			free(s->str[i].str);
 		free(s->b); free(s->str); free(s);
@@ -128,11 +130,20 @@ mp_dyn_t *mp_build_file(const mp_bopt_t *opt, mp_build_t *b0, const char *fn)
 		d = mp_dyn_from_build(pl.b0);
 	} else { // multi-threaded mode
 		pl.h = mp_strmap_init();
+		for (i = 0; i < b0->n_str; ++i) { // strings already in the archive given by -i come first
+			int32_t absent;
+			kom_grow(char*, pl.label, pl.n_label, pl.m_label);
+			pl.label[pl.n_label] = kom_strdup(b0->head[i].label);
+			mp_strmap_put(pl.h, pl.label[pl.n_label], pl.n_label, &absent);
+			++pl.n_label;
+		}
 		kt_pipeline(pl_thread, worker_pipeline, &pl, 2);
 		mp_strmap_destroy(pl.h);
 		d = mp_dyn_from_build(pl.b0);
 		mp_dyn_reorder_label(d, pl.label);
+		mp_dyn_index_label(d);
 		mp_norm(d);
+		mp_dyn_infer_len(d);
 		for (i = 0; i < pl.n_label; ++i) free(pl.label[i]);
 		free(pl.label);
 	}
