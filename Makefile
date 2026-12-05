@@ -52,7 +52,7 @@ format.o: mppriv.h minipan.h bytesmap.h bpa.h kommon.h
 kommon.o: kommon.h
 kthread.o: kthread.h
 main.o: mppriv.h minipan.h bytesmap.h bpa.h kommon.h ketopt.h
-merge.o: mppriv.h minipan.h bytesmap.h bpa.h kommon.h
+merge.o: mppriv.h minipan.h bytesmap.h bpa.h kommon.h xxh-lite.h
 misc.o: mppriv.h minipan.h bytesmap.h bpa.h kommon.h
 norm.o: mppriv.h minipan.h bytesmap.h bpa.h kommon.h
 option.o: mppriv.h minipan.h bytesmap.h bpa.h

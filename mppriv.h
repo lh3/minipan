@@ -56,7 +56,7 @@ typedef struct { uint64_t x, y; } mp128_t;
 // in parse.c
 void mp_gen_fp0(uint32_t sz, mp_fp_t *f);
 
-// in parse-dna.c
+// in parse-nt.c
 uint64_t mp_pn_parse(int32_t n_lvl, mp_lvlb_t *lvl, uint64_t len, const uint8_t *str);
 void mp_pn_phrase0(mp_pn_buf_t *pd, const uint8_t *str, uint64_t st, uint64_t en, const uint64_t *f0, mp_lvlb_t *l1);
 void mp_pn_phrase1(mp_pn_buf_t *pd, const mp_lvlb_t *l0, uint64_t st, uint64_t en, mp_lvlb_t *l1);
@@ -80,6 +80,7 @@ void mp_strmap_put(void *h, const char *s, int64_t v, int *absent);
 // in merge.c
 mp_build_t *mp_build_from_raw(const mp_raw_t *d);
 void mp_build_mergeb(mp_build_t *b_dst, mp_build_t *b_src, const uint64_t *n0); // n0[i]: #phrases at level i of b_dst when b_src was parsed
+void mp_build_mergeb_batch(mp_build_t *b_dst, mp_build_t *b_src, const uint64_t *n0);
 
 // in misc.c
 int32_t mp_raw_parse_reg(const mp_raw_t *d, const char *s, int64_t *st, int64_t *en, int *rev);

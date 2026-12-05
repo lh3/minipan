@@ -95,7 +95,7 @@ static void *worker_pipeline(void *shared, int step, void *in)
 		}
 		kt_for(opt->n_thread, worker_for_build, in, s->n_str);
 		for (i = 0; i < opt->n_thread; ++i)
-			mp_build_mergeb(p->b0, s->b[i], n0);
+			mp_build_mergeb_batch(p->b0, s->b[i], n0);
 		for (i = 0; i < s->n_str; ++i)
 			free(s->str[i].str);
 		free(s->b); free(s->str); free(s);

@@ -242,9 +242,13 @@ uint64_t htb_get_array(const htb_map_t *h, htb_uint8_p *a)
 	khint_t i, k;
 	for (i = 0; i < 1<<h->bits; ++i) {
 		const htb_sub_t *s = &h->sub[i];
-		for (k = 0; k < kh_end(s); ++k) {
+		khint_t end = kh_end(s);
+		for (k = 0; k < end; ++k) {
 			uint32_t id;
 			uint8_t *p;
+			khint_t kp = k + 16;
+			if (kp < end && __kh_used(s->used, kp))
+				__builtin_prefetch(htb_chunk_offset2ptr(s->ch, s->keys[kp].offset));
 			if (!__kh_used(s->used, k)) continue;
 			p = htb_chunk_offset2ptr(s->ch, s->keys[k].offset);
 			memcpy(&id, p, 4);
