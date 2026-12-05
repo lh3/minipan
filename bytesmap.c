@@ -67,40 +67,12 @@ typedef uint32_t khint_t;
 #define kh_end(h) kh_capacity(h)
 
 static inline khint_t __kh_splitmix32(khint_t *x) { khint_t z = (*x += 0x9e3779b9U); z = (z ^ (z >> 16)) * 0x21f0aaadU; z = (z ^ (z >> 15)) * 0x735a2d97U; return z ^ (z >> 15); }
-static inline khint_t __kh_h2b(khint_t hash, khint_t salt, khint_t bits) { return (hash ^ salt) * 2654435769U >> (32 - bits); } /* Fibonacci hashing */
+#define __kh_h2b(hash, salt, bits) htb_h2b((hash), (salt), (bits))
 
 static inline int htb_sub_eq(const htb_chunk_t *ch, htb_key_t x, uint32_t len, const uint8_t *blob, khint_t hash)
 {
-	uint8_t *p;
-	uint32_t sz;
 	if (x.hash != hash) return 0;
-	p = htb_chunk_offset2ptr(ch, x.offset);
-	memcpy(&sz, p + 4, 4);
-	if (sz != len) return 0;
-	return (memcmp(p + 8, blob, sz) == 0);
-}
-
-static inline __attribute__((always_inline)) void htb_sub_prefetch_bucket(const htb_sub_t *h, khint_t hash)
-{
-	khint_t i;
-	if (h->keys == 0) return;
-	i = __kh_h2b(hash, h->salt, h->bits);
-	__builtin_prefetch(&h->used[i>>5]);
-	__builtin_prefetch(&h->keys[i]);
-}
-
-static inline __attribute__((always_inline)) void htb_sub_prefetch_blob(const htb_sub_t *h, khint_t hash)
-{
-	khint_t last, i, mask;
-	if (h->keys == 0) return;
-	i = last = __kh_h2b(hash, h->salt, h->bits);
-	mask = ((khint_t)1U << h->bits) - 1U;
-	while (__kh_used(h->used, i) && h->keys[i].hash != hash) {
-		i = (i + 1U) & mask;
-		if (i == last) return;
-	}
-	if (__kh_used(h->used, i))
-		__builtin_prefetch(htb_chunk_offset2ptr(h->ch, h->keys[i].offset));
+	return htb_blob_eq(htb_chunk_offset2ptr(ch, x.offset), len, blob);
 }
 
 static inline khint_t htb_sub_get(const htb_sub_t *h, uint32_t len, const uint8_t *blob, khint_t hash)
@@ -240,18 +212,6 @@ void htb_destroy(htb_map_t *h)
 	free(h->sub); free(h);
 }
 
-void htb_prefetch_bucket(const htb_map_t *h, uint64_t hash64)
-{
-	const htb_sub_t *s = &h->sub[hash64 & ((1<<h->bits) - 1)];
-	htb_sub_prefetch_bucket(s, hash64 >> h->bits);
-}
-
-void htb_prefetch_blob(const htb_map_t *h, uint64_t hash64)
-{
-	const htb_sub_t *s = &h->sub[hash64 & ((1<<h->bits) - 1)];
-	htb_sub_prefetch_blob(s, hash64 >> h->bits);
-}
-
 uint32_t htb_get(const htb_map_t *h, uint32_t len, const void *ptr, uint64_t hash64)
 {
 	khint_t hash, k;
@@ -269,7 +229,11 @@ uint32_t htb_put(htb_map_t *h, uint32_t len, const void *ptr, uint64_t hash64, i
 	hash = hash64 >> h->bits;
 	s = &h->sub[hash64 & ((1<<h->bits) - 1)];
 	k = htb_sub_put(s, len, (const uint8_t*)ptr, hash, h->count, absent);
-	if (*absent > 0) h->count++, h->len += len;
+	if (*absent > 0) {
+		uint32_t id = h->count++;
+		h->len += len;
+		return id;
+	}
 	return htb_sub_get_id(s, k);
 }
 
