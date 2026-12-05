@@ -247,6 +247,99 @@ int64_t mp_pn_parse1(mp_pn_buf_t *pd, const mp_lvlb_t *l0, mp_lvlb_t *l1)
  * Level-1 batched *
  *******************/
 
+#define MP_PN_BATCH_SIZE 16
+
+typedef struct {
+	uint64_t st, en, hash;
+	const mp_id_t *p; // canonical phrase: in pd->str[] if on the forward strand; in a side buffer otherwise
+	int32_t strand, absent;
+	mp_id_t id1;
+} mp_pn_batch1_t;
+
+// Take n phrases through each stage together, such that a prefetch has time to arrive before its data are used.
+// New IDs are assigned in one loop in phrase order, so the result is identical to calling mp_pn_phrase1() n times.
+static void mp_pn_phrase1_batch(mp_pn_buf_t *pd, const mp_lvlb_t *l0, mp_lvlb_t *l1, int32_t n, mp_pn_batch1_t *b, mp_id_t **rc, uint64_t *m_rc)
+{
+	int32_t j;
+	uint64_t i, tot = 0;
+	mp_id_t n10 = l1->h0? l1->h0->count : 0;
+
+	for (j = 0; j < n; ++j) tot += b[j].en - b[j].st;
+	kom_grow(mp_id_t, *rc, tot, *m_rc); // enough even if every phrase is on the reverse strand
+	for (j = 0, tot = 0; j < n; ++j) { // strand, hash and the first prefetch, while fingerprints of the symbols are in cache
+		mp_pn_batch1_t *q = &b[j];
+		uint64_t st = q->st, len = q->en - st;
+		q->strand = mp_pn_strand1(l0, len, &pd->str[st]);
+		if (q->strand < 0) { // keep the revcomp in rc[]; pd->buf is shared by all phrases and can't hold it
+			mp_id_t *c = &(*rc)[tot];
+			for (i = 0; i < len; ++i)
+				c[len - 1 - i] = mp_pn_comp1(l0, pd->str[st + i]);
+			q->p = c, tot += len;
+		} else q->p = &pd->str[st]; // pd->str[] is not overwritten until the whole batch is done
+		q->hash = XXH3_64bits(q->p, len * sizeof(mp_id_t));
+		q->id1 = (mp_id_t)-1, q->absent = 0;
+		htb_prefetch_bucket(l1->h0? l1->h0 : l1->h1, q->hash);
+	}
+	if (l1->h0) { // look up the global table
+		for (j = 0; j < n; ++j)
+			htb_prefetch_blob(l1->h0, b[j].hash);
+		for (j = 0; j < n; ++j) {
+			mp_pn_batch1_t *q = &b[j];
+			q->id1 = htb_get(l1->h0, (q->en - q->st) * sizeof(mp_id_t), (const uint8_t*)q->p, q->hash);
+			if (q->id1 == (mp_id_t)-1) htb_prefetch_bucket(l1->h1, q->hash);
+		}
+	}
+	for (j = 0; j < n; ++j)
+		if (b[j].id1 == (mp_id_t)-1) htb_prefetch_blob(l1->h1, b[j].hash);
+	for (j = 0; j < n; ++j) { // insert in phrase order
+		mp_pn_batch1_t *q = &b[j];
+		if (q->id1 != (mp_id_t)-1) continue;
+		q->id1 = htb_put(l1->h1, (q->en - q->st) * sizeof(mp_id_t), (const uint8_t*)q->p, q->hash, &q->absent) + n10;
+		assert(q->absent >= 0); // may happen when there is not enough memory
+	}
+	for (j = 0; j < n; ++j)
+		if (b[j].absent) mp_pn_phrase1_ins(pd, l0, b[j].st, b[j].en, l1, b[j].strand, b[j].id1);
+	for (j = 0; j < n; ++j) { // write in place: every phrase in the batch has been fully processed
+		kom_grow(mp_id_t, pd->str, pd->l_str, pd->m_str);
+		pd->str[pd->l_str++] = b[j].id1 << 1 | (b[j].strand < 0);
+	}
+}
+
+int64_t mp_pn_parse1_batch(mp_pn_buf_t *pd, const mp_lvlb_t *l0, mp_lvlb_t *l1)
+{
+	uint64_t i, i0 = 0, m_rc = 0;
+	int64_t l_str0 = pd->l_str;
+	int32_t n = 0;
+	mp_id_t *rc = 0;
+	mp_pn_batch1_t b[MP_PN_BATCH_SIZE];
+
+	pd->l_str = 0;
+	if (l1->h1 == 0) l1->h1 = htb_init(2, 20);
+	if (l_str0 >= 4) {
+		uint64_t h[3];
+		h[1] = mp_pn_gap_hash1(l0, pd->str[0], pd->str[1]);
+		h[2] = mp_pn_gap_hash1(l0, pd->str[1], pd->str[2]);
+		for (i = 3; i < l_str0; ++i) {
+			if (i + MP_PN_PREFETCH_DIST < l_str0)
+				__builtin_prefetch(mp_pn_fptr(l0, pd->str[i + MP_PN_PREFETCH_DIST] & ~(mp_id_t)1));
+			h[0] = h[1], h[1] = h[2];
+			h[2] = mp_pn_gap_hash1(l0, pd->str[i-1], pd->str[i]);
+			if (h[1] < h[0] && h[1] < h[2]) { // cut at offset i
+				b[n].st = i0, b[n++].en = i - 1;
+				if (n == MP_PN_BATCH_SIZE) {
+					mp_pn_phrase1_batch(pd, l0, l1, n, b, &rc, &m_rc);
+					n = 0;
+				}
+				i0 = i - 1;
+			}
+		}
+	} // if len<4, there is only one phrase [0,len)
+	b[n].st = i0, b[n++].en = l_str0;
+	mp_pn_phrase1_batch(pd, l0, l1, n, b, &rc, &m_rc);
+	free(rc);
+	return pd->l_str == 1? pd->str[0] : -1;
+}
+
 /**************
  * All levels *
  **************/
@@ -264,7 +357,7 @@ uint64_t mp_pn_parse(int32_t n_lvl, mp_lvlb_t *lvl, uint64_t len, const uint8_t 
 	mp_pn_parse0(&pd, len, str, f0, &lvl[1]);
 	if (pd.l_str > 1) {
 		for (i = 2; i < n_lvl; ++i) {
-			mp_pn_parse1(&pd, &lvl[i-1], &lvl[i]);
+			mp_pn_parse1_batch(&pd, &lvl[i-1], &lvl[i]);
 			if (pd.l_str == 1) break;
 		}
 	}
