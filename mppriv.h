@@ -51,6 +51,8 @@ struct mp_build_s {
 	htb_chunk_t *labels;
 };
 
+typedef struct { uint64_t x, y; } mp128_t;
+
 // in parse.c
 void mp_gen_fp0(uint32_t sz, mp_fp_t *f);
 
