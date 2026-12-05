@@ -167,8 +167,8 @@ int main_build(int argc, char *argv[])
 	if (o.ind == argc) {
 		fprintf(stderr, "Usage: minipan %s [options] <in.fa>\n", argv[0]);
 		fprintf(stderr, "Options:\n");
-		fprintf(stderr, "  -i FILE      input MPD archive []\n");
-		fprintf(stderr, "  -o FILE      output MPD archive []\n");
+		fprintf(stderr, "  -i FILE      input MPR archive []\n");
+		fprintf(stderr, "  -o FILE      output MPR archive []\n");
 		fprintf(stderr, "  -t INT       number of threads [%d]\n", opt.n_thread);
 		return 1;
 	}

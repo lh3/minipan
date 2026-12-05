@@ -53,8 +53,18 @@ struct mp_build_s {
 
 typedef struct { uint64_t x, y; } mp128_t;
 
+typedef struct { // a phrase to find or insert with mp_put_batch()
+	uint64_t hash;
+	const uint8_t *p; // canonical phrase
+	const uint8_t *cand; // candidate blob in a hash table; working space of mp_put_batch()
+	uint32_t len; // in bytes
+	int32_t absent; // 1 if the phrase is new and has been inserted
+	mp_id_t id;
+} mp_put_t;
+
 // in parse.c
 void mp_gen_fp0(uint32_t sz, mp_fp_t *f);
+int32_t mp_put_batch(mp_lvlb_t *l, int32_t n, mp_put_t *a);
 
 // in parse-nt.c
 uint64_t mp_pn_parse(int32_t n_lvl, mp_lvlb_t *lvl, uint64_t len, const uint8_t *str);
@@ -89,6 +99,17 @@ int32_t mp_raw_parse_reg(const mp_raw_t *d, const char *s, int64_t *st, int64_t 
 static inline uint8_t mp_pn_comp0(uint8_t a)
 {
 	return a < 4? 3 - a : a;
+}
+
+#define MP_H1_PREFETCH_MIN 4096 // a smaller mp_lvlb_t::h1 is not prefetched
+
+// Fill an entry for mp_put_batch() and prefetch the bucket that will be looked at first
+static inline void mp_put_prep(const mp_lvlb_t *l, mp_put_t *q, uint32_t len, const void *p, uint64_t hash)
+{
+	q->hash = hash, q->p = (const uint8_t*)p, q->len = len;
+	q->id = (mp_id_t)-1, q->absent = 0;
+	if (l->h0) htb_prefetch_bucket(l->h0, hash);
+	else if (l->h1->count >= MP_H1_PREFETCH_MIN) htb_prefetch_bucket(l->h1, hash);
 }
 
 static inline int mp_ceil_log2_u64(uint64_t n)

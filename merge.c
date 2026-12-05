@@ -135,14 +135,6 @@ mp_build_t *mp_build_from_raw(const mp_raw_t *d)
 #define MP_MG_BATCH_SIZE 32
 #define MP_MG_STACK_BUF  256
 
-typedef struct {
-	uint64_t hash;
-	const uint8_t *p;
-	const uint8_t *cand;
-	uint32_t blen;
-	mp_id_t id_dst;
-} mp_mg_batch_t;
-
 // Phrases in ls->h1 are already canonical (strand >= 0) with their exact fingerprints in ls->f1,
 // so merging only needs child-ID remapping (at level 2+), batched lookup/insertion, and copying
 // the 2-word fingerprint pair on newly inserted phrases.
@@ -150,12 +142,9 @@ static void mp_mergeb_lvl_batch(const htb_uint8_p *a, uint64_t k0, int32_t nb, u
                                 int32_t is_lvl1, uint64_t n0_prev, const uint32_t *map_prev, uint32_t *map_cur,
                                 mp_id_t **buf, uint64_t *m_buf, const mp_id_t *buf_s)
 {
-	int32_t j, n_miss = 0;
-	mp_mg_batch_t b[MP_MG_BATCH_SIZE];
-	const htb_map_t *h0 = ld->h0;
-	htb_map_t *h1 = ld->h1;
-	mp_id_t n10 = h0? h0->count : 0;
-	int pref_h1 = (h1->count >= 4096);
+	int32_t j;
+	mp_put_t b[MP_MG_BATCH_SIZE];
+	mp_id_t n10 = ld->h0? ld->h0->count : 0;
 
 	if (k0 + nb < n) { // prefetch the next batch's arena pointers
 		int32_t np = n - (k0 + nb) < MP_MG_BATCH_SIZE? (int32_t)(n - (k0 + nb)) : MP_MG_BATCH_SIZE;
@@ -164,11 +153,10 @@ static void mp_mergeb_lvl_batch(const htb_uint8_p *a, uint64_t k0, int32_t nb, u
 	if (!is_lvl1 && map_prev) {
 		uint64_t tot = 0;
 		for (j = 0; j < nb; ++j) {
-			uint32_t blen, q, m;
+			uint32_t q, m;
 			const uint32_t *p = (const uint32_t*)(a[k0 + j] + 4);
-			memcpy(&blen, a[k0 + j], 4);
-			b[j].blen = blen;
-			m = blen >> 2;
+			memcpy(&b[j].len, a[k0 + j], 4);
+			m = b[j].len >> 2;
 			tot += m;
 			for (q = 0; q < m; ++q) {
 				uint32_t c = p[q] >> 1;
@@ -181,8 +169,7 @@ static void mp_mergeb_lvl_batch(const htb_uint8_p *a, uint64_t k0, int32_t nb, u
 			*buf = kom_malloc(mp_id_t, *m_buf);
 		}
 		for (j = 0, tot = 0; j < nb; ++j) {
-			mp_mg_batch_t *q = &b[j];
-			uint32_t r, m = q->blen >> 2;
+			uint32_t r, blen = b[j].len, m = blen >> 2;
 			const uint32_t *p = (const uint32_t*)(a[k0 + j] + 4);
 			mp_id_t *dst = &(*buf)[tot];
 			for (r = 0; r < m; ++r) {
@@ -190,93 +177,28 @@ static void mp_mergeb_lvl_batch(const htb_uint8_p *a, uint64_t k0, int32_t nb, u
 				if (c >= n0_prev) c = map_prev[c - n0_prev];
 				dst[r] = c << 1 | (p[r] & 1);
 			}
-			q->p = (const uint8_t*)dst;
 			tot += m;
-			q->hash = XXH3_64bits(q->p, q->blen);
-			q->id_dst = (mp_id_t)-1;
-			if (h0) htb_prefetch_bucket(h0, q->hash);
-			else if (pref_h1) htb_prefetch_bucket(h1, q->hash);
+			mp_put_prep(ld, &b[j], blen, dst, XXH3_64bits(dst, blen));
 		}
 	} else { // level 1, or level 2+ with no child remapping needed
 		for (j = 0; j < nb; ++j) {
-			mp_mg_batch_t *q = &b[j];
-			memcpy(&q->blen, a[k0 + j], 4);
-			q->p = a[k0 + j] + 4;
-			q->hash = XXH3_64bits(q->p, q->blen);
-			q->id_dst = (mp_id_t)-1;
-			if (h0) htb_prefetch_bucket(h0, q->hash);
-			else if (pref_h1) htb_prefetch_bucket(h1, q->hash);
+			uint32_t blen;
+			memcpy(&blen, a[k0 + j], 4);
+			mp_put_prep(ld, &b[j], blen, a[k0 + j] + 4, XXH3_64bits(a[k0 + j] + 4, blen));
 		}
 	}
-
-	if (h0) {
+	if (mp_put_batch(ld, nb, b) > 0) { // this looks up ld->h0 first, if it is present
 		for (j = 0; j < nb; ++j) {
-			b[j].cand = htb_prefetch_blob_ptr(h0, b[j].hash);
-			if (b[j].cand == 0 && pref_h1)
-				htb_prefetch_bucket(h1, b[j].hash);
-		}
-		for (j = 0; j < nb; ++j) {
-			mp_mg_batch_t *q = &b[j];
-			if (q->cand == 0) {
-				++n_miss;
-			} else if (htb_blob_eq(q->cand, q->blen, q->p)) {
-				q->id_dst = htb_blob_id(q->cand);
-			} else { // rare 32-bit hash collision
-				q->id_dst = htb_get(h0, q->blen, q->p, q->hash);
-				if (q->id_dst == (mp_id_t)-1) {
-					++n_miss;
-					if (pref_h1) htb_prefetch_bucket(h1, q->hash);
-				}
-			}
-		}
-	} else {
-		n_miss = nb;
-	}
-
-	if (n_miss > 0) {
-		if (pref_h1) {
-			for (j = 0; j < nb; ++j)
-				if (b[j].id_dst == (mp_id_t)-1)
-					b[j].cand = htb_prefetch_blob_ptr(h1, b[j].hash);
-			for (j = 0; j < nb; ++j) {
-				mp_mg_batch_t *q = &b[j];
-				if (q->id_dst != (mp_id_t)-1) continue;
-				if (q->cand && htb_blob_eq(q->cand, q->blen, q->p)) {
-					q->id_dst = htb_blob_id(q->cand) + n10;
-				} else {
-					int absent;
-					mp_id_t id_loc = htb_put(h1, q->blen, q->p, q->hash, &absent);
-					assert(absent >= 0);
-					q->id_dst = id_loc + n10;
-					if (absent) {
-						uint64_t ks = (k0 + j) << 1, kd = (uint64_t)id_loc << 1;
-						kom_grow(mp_fp_t, ld->f1, kd + 1, ld->m_f1);
-						ld->f1[kd]     = ls->f1[ks];
-						ld->f1[kd | 1] = ls->f1[ks | 1];
-					}
-				}
-			}
-		} else {
-			for (j = 0; j < nb; ++j) {
-				mp_mg_batch_t *q = &b[j];
-				int absent;
-				mp_id_t id_loc;
-				if (q->id_dst != (mp_id_t)-1) continue;
-				id_loc = htb_put(h1, q->blen, q->p, q->hash, &absent);
-				assert(absent >= 0);
-				q->id_dst = id_loc + n10;
-				if (absent) {
-					uint64_t ks = (k0 + j) << 1, kd = (uint64_t)id_loc << 1;
-					kom_grow(mp_fp_t, ld->f1, kd + 1, ld->m_f1);
-					ld->f1[kd]     = ls->f1[ks];
-					ld->f1[kd | 1] = ls->f1[ks | 1];
-				}
+			if (b[j].absent) { // a new phrase: copy its fingerprints
+				uint64_t ks = (k0 + j) << 1, kd = (uint64_t)(b[j].id - n10) << 1;
+				kom_grow(mp_fp_t, ld->f1, kd + 1, ld->m_f1);
+				ld->f1[kd]     = ls->f1[ks];
+				ld->f1[kd | 1] = ls->f1[ks | 1];
 			}
 		}
 	}
-
 	for (j = 0; j < nb; ++j)
-		map_cur[k0 + j] = b[j].id_dst;
+		map_cur[k0 + j] = b[j].id;
 }
 
 void mp_build_mergeb_batch(mp_build_t *b_dst, mp_build_t *b_src, const uint64_t *n0) // n0[i]: #phrases at level i of b_dst when b_src was parsed

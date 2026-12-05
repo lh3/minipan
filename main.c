@@ -62,12 +62,12 @@ int main_extract(int argc, char *argv[])
 	while ((c = ketopt(&o, argc, argv, 1, "", 0)) >= 0) {
 	}
 	if (argc - o.ind < 2) {
-		fprintf(stderr, "Usage: minipan %s <index.mpd> <reg> [...]\n", argv[0]);
+		fprintf(stderr, "Usage: minipan %s <index.mpr> <reg> [...]\n", argv[0]);
 		return 1;
 	}
 	d = mp_raw_read(argv[o.ind]);
 	if (d == 0) {
-		fprintf(stderr, "[E::%s] failed to open MPD file '%s'\n", __func__, argv[o.ind]);
+		fprintf(stderr, "[E::%s] failed to open MPR file '%s'\n", __func__, argv[o.ind]);
 		return 1;
 	}
 	for (i = o.ind + 1; i < argc; ++i) {
@@ -105,20 +105,20 @@ int main_merge(int argc, char *argv[])
 		if (c == 'o') fn_out = o.arg;
 	}
 	if (argc - o.ind < 2) {
-		fprintf(stderr, "Usage: minipan %s [-o FILE] <idx1.mpd> <idx2.mpd> [...]\n", argv[0]);
+		fprintf(stderr, "Usage: minipan %s [-o FILE] <idx1.mpr> <idx2.mpr> [...]\n", argv[0]);
 		return 1;
 	}
 	for (i = o.ind; i < argc; ++i) {
 		mp_raw_t *d = mp_raw_read(argv[i]);
 		if (d == 0) {
-			fprintf(stderr, "[E::%s] failed to open MPD file '%s'\n", __func__, argv[i]);
+			fprintf(stderr, "[E::%s] failed to open MPR file '%s'\n", __func__, argv[i]);
 			return 1;
 		}
 		if (b == 0) b = mp_build_init(d->at);
 		mp_build_merge(b, d);
 		mp_raw_destroy(d);
 		if (kom_verbose >= 3)
-			fprintf(stderr, "[M::%s] processed MPD file '%s'\n", __func__, argv[i]);
+			fprintf(stderr, "[M::%s] processed MPR file '%s'\n", __func__, argv[i]);
 	}
 	if (fn_out) {
 		mp_raw_t *d = mp_raw_from_build(b, 0); // b is destroyed here
@@ -138,12 +138,12 @@ int main_norm(int argc, char *argv[])
 		if (c == 'o') fn_out = o.arg;
 	}
 	if (argc - o.ind < 1) {
-		fprintf(stderr, "Usage: minipan %s [-o FILE] <idx.mpd>\n", argv[0]);
+		fprintf(stderr, "Usage: minipan %s [-o FILE] <idx.mpr>\n", argv[0]);
 		return 1;
 	}
 	d = mp_raw_read(argv[o.ind]);
 	if (d == 0) {
-		fprintf(stderr, "[E::%s] failed to open MPD file '%s'\n", __func__, argv[o.ind]);
+		fprintf(stderr, "[E::%s] failed to open MPR file '%s'\n", __func__, argv[o.ind]);
 		return 1;
 	}
 	mp_norm(d);

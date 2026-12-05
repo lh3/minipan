@@ -16,6 +16,18 @@ static inline mp_fp_t mp_pn_hash_fp(mp_fp_t v)
 	return (mp_fp_t)x;
 }
 
+// Set the two fingerprints of new phrase id1 at level l1, given the fingerprints of the symbols in its canonical form
+static inline void mp_pn_set_fp(mp_lvlb_t *l1, mp_id_t id1, uint64_t len, const mp_fp_t *fp, int32_t strand)
+{
+	uint64_t t = (uint64_t)(id1 - (l1->h0? l1->h0->count : 0)) << 1;
+	kom_grow(mp_fp_t, l1->f1, t + 1, l1->m_f1);
+	l1->f1[t] = (mp_fp_t)XXH3_64bits(fp, len * sizeof(mp_fp_t));
+	if (strand != 0) { // if not palindrome
+		mp_fp_t x = mp_pn_hash_fp(l1->f1[t]);
+		l1->f1[t^1] = x + (x == l1->f1[t]); // make sure forward and revcomp get different fingerprints
+	} else l1->f1[t^1] = l1->f1[t]; // if palindrome, both strands get the same fingerprint
+}
+
 /***********
  * Level 0 *
  ***********/
@@ -69,7 +81,6 @@ void mp_pn_phrase0(mp_pn_buf_t *pd, const uint8_t *str, uint64_t st, uint64_t en
 		id1 = htb_put(l1->h1, en - st, p, hash64, &absent) + n10;
 		assert(absent >= 0); // may happen when there is not enough memory
 		if (absent) { // create new ID and fingerprint at level k+1
-			uint64_t t;
 			kom_grow(mp_fp_t, pd->buf, en - st - 1, pd->m_buf);
 			if (strand >= 0) {
 				for (i = 0; i < en - st; ++i)
@@ -78,13 +89,7 @@ void mp_pn_phrase0(mp_pn_buf_t *pd, const uint8_t *str, uint64_t st, uint64_t en
 				for (i = 0; i < en - st; ++i)
 					pd->buf[i] = f0[mp_pn_comp0(str[en - 1 - i])];
 			}
-			kom_grow(mp_fp_t, l1->f1, (id1 - n10) * 2 + 1, l1->m_f1);
-			t = (id1 - n10) << 1;
-			l1->f1[t] = (mp_fp_t)XXH3_64bits(pd->buf, (en - st) * sizeof(mp_fp_t));
-			if (strand != 0) { // if not palindrome
-				mp_fp_t x = mp_pn_hash_fp(l1->f1[t]);
-				l1->f1[t^1] = x + (x == l1->f1[t]); // make sure forward and revcomp get different fingerprints
-			} else l1->f1[t^1] = l1->f1[t]; // if palindrome, both strands get the same fingerprint
+			mp_pn_set_fp(l1, id1, en - st, pd->buf, strand);
 		}
 	}
 	kom_grow(mp_id_t, pd->str, pd->l_str, pd->m_str);
@@ -180,7 +185,7 @@ static const uint32_t *mp_pn_phrase1_hash(mp_pn_buf_t *pd, const mp_lvlb_t *l0, 
 
 static void mp_pn_phrase1_ins(mp_pn_buf_t *pd, const mp_lvlb_t *l0, uint64_t st, uint64_t en, mp_lvlb_t *l1, int32_t strand, mp_id_t id1)
 { // create new ID and fingerprint at level k+1
-	uint64_t i, t, n10 = l1->h0? l1->h0->count : 0;
+	uint64_t i;
 	kom_grow(mp_fp_t, pd->buf, en - st - 1, pd->m_buf);
 	if (strand >= 0) {
 		for (i = 0; i < en - st; ++i)
@@ -189,13 +194,7 @@ static void mp_pn_phrase1_ins(mp_pn_buf_t *pd, const mp_lvlb_t *l0, uint64_t st,
 		for (i = 0; i < en - st; ++i)
 			pd->buf[i] = *mp_pn_fptr(l0, pd->str[en - 1 - i] ^ 1);
 	}
-	kom_grow(mp_fp_t, l1->f1, (id1 - n10) * 2 + 1, l1->m_f1);
-	t = (id1 - n10) << 1;
-	l1->f1[t] = (mp_fp_t)XXH3_64bits(pd->buf, (en - st) * sizeof(mp_fp_t));
-	if (strand != 0) { // if not palindrome
-		mp_fp_t x = mp_pn_hash_fp(l1->f1[t]);
-		l1->f1[t^1] = x + (x == l1->f1[t]); // make sure forward and revcomp get different fingerprints
-	} else l1->f1[t^1] = l1->f1[t]; // if palindrome, both strands get the same fingerprint
+	mp_pn_set_fp(l1, id1, en - st, pd->buf, strand);
 }
 
 void mp_pn_phrase1(mp_pn_buf_t *pd, const mp_lvlb_t *l0, uint64_t st, uint64_t en, mp_lvlb_t *l1)
@@ -259,12 +258,9 @@ typedef struct {
 } mp_pn_p0cache_t;
 
 typedef struct {
-	uint64_t st, en, out_pos, hash;
-	const uint8_t *p;
-	const uint8_t *cand;
+	uint64_t st, en, out_pos;
 	uint32_t key;
-	int32_t strand, absent;
-	mp_id_t id1;
+	int32_t strand;
 } mp_pn_batch0_t;
 
 static inline uint32_t mp_pn_p0cache_idx(uint32_t key)
@@ -274,29 +270,20 @@ static inline uint32_t mp_pn_p0cache_idx(uint32_t key)
 
 static void mp_pn_phrase0_ins(mp_pn_buf_t *pd, const uint8_t *p, uint64_t len, const mp_fp_t *f0, mp_lvlb_t *l1, int32_t strand, mp_id_t id1)
 { // create new fingerprint at level 1 from already-canonical phrase p[0..len-1]
-	uint64_t i, t, n10 = l1->h0? l1->h0->count : 0;
+	uint64_t i;
 	kom_grow(mp_fp_t, pd->buf, len - 1, pd->m_buf);
 	for (i = 0; i < len; ++i)
 		pd->buf[i] = f0[p[i]];
-	kom_grow(mp_fp_t, l1->f1, (id1 - n10) * 2 + 1, l1->m_f1);
-	t = (id1 - n10) << 1;
-	l1->f1[t] = (mp_fp_t)XXH3_64bits(pd->buf, len * sizeof(mp_fp_t));
-	if (strand != 0) { // if not palindrome
-		mp_fp_t x = mp_pn_hash_fp(l1->f1[t]);
-		l1->f1[t^1] = x + (x == l1->f1[t]); // make sure forward and revcomp get different fingerprints
-	} else l1->f1[t^1] = l1->f1[t]; // if palindrome, both strands get the same fingerprint
+	mp_pn_set_fp(l1, id1, len, pd->buf, strand);
 }
 
 static void mp_pn_phrase0_batch(mp_pn_buf_t *pd, const uint8_t *str, const mp_fp_t *f0, mp_lvlb_t *l1,
                                 int32_t n, mp_pn_batch0_t *b, mp_pn_p0cache_t *cache,
                                 uint8_t **rc, uint64_t *m_rc, const uint8_t *rc_s)
 {
-	int32_t j, n_miss = 0, n_ins = 0;
+	int32_t j;
 	uint64_t i, tot = 0;
-	const htb_map_t *h0 = l1->h0;
-	htb_map_t *h1 = l1->h1;
-	mp_id_t n10 = h0? h0->count : 0;
-	int pref_h1 = (h1->count >= 4096);
+	mp_put_t a[MP_PN_BATCH_SIZE];
 
 	for (j = 0; j < n; ++j) tot += b[j].en - b[j].st;
 	if (tot > *m_rc) {
@@ -307,83 +294,28 @@ static void mp_pn_phrase0_batch(mp_pn_buf_t *pd, const uint8_t *str, const mp_fp
 	for (j = 0, tot = 0; j < n; ++j) {
 		mp_pn_batch0_t *q = &b[j];
 		uint64_t st = q->st, len = q->en - st;
+		const uint8_t *p = &str[st];
 		if (q->key == 0)
 			q->strand = mp_pn_strand0(len, &str[st]);
 		if (q->strand < 0) {
 			uint8_t *c = &(*rc)[tot];
 			for (i = 0; i < len; ++i)
 				c[len - 1 - i] = mp_pn_comp0(str[st + i]);
-			q->p = c, tot += len;
-		} else q->p = &str[st];
-		q->hash = XXH3_64bits(q->p, len);
-		q->id1 = (mp_id_t)-1, q->absent = 0;
-		if (h0) htb_prefetch_bucket(h0, q->hash);
-		else if (pref_h1) htb_prefetch_bucket(h1, q->hash);
+			p = c, tot += len;
+		}
+		mp_put_prep(l1, &a[j], len, p, XXH3_64bits(p, len));
 	}
-	if (h0) {
-		for (j = 0; j < n; ++j) {
-			b[j].cand = htb_prefetch_blob_ptr(h0, b[j].hash);
-			if (b[j].cand == 0 && pref_h1)
-				htb_prefetch_bucket(h1, b[j].hash);
-		}
-		for (j = 0; j < n; ++j) {
-			mp_pn_batch0_t *q = &b[j];
-			uint32_t blen = (uint32_t)(q->en - q->st);
-			if (q->cand == 0) {
-				++n_miss;
-			} else if (htb_blob_eq(q->cand, blen, q->p)) {
-				q->id1 = htb_blob_id(q->cand);
-			} else { // rare 32-bit hash collision
-				q->id1 = htb_get(h0, blen, q->p, q->hash);
-				if (q->id1 == (mp_id_t)-1) {
-					++n_miss;
-					if (pref_h1) htb_prefetch_bucket(h1, q->hash);
-				}
-			}
-		}
-	} else {
-		n_miss = n;
-	}
-	if (n_miss > 0) {
-		if (pref_h1) {
-			for (j = 0; j < n; ++j)
-				if (b[j].id1 == (mp_id_t)-1)
-					b[j].cand = htb_prefetch_blob_ptr(h1, b[j].hash);
-			for (j = 0; j < n; ++j) {
-				mp_pn_batch0_t *q = &b[j];
-				uint32_t blen;
-				if (q->id1 != (mp_id_t)-1) continue;
-				blen = (uint32_t)(q->en - q->st);
-				if (q->cand && htb_blob_eq(q->cand, blen, q->p)) {
-					q->id1 = htb_blob_id(q->cand) + n10;
-				} else {
-					q->id1 = htb_put(h1, blen, q->p, q->hash, &q->absent) + n10;
-					assert(q->absent >= 0);
-					n_ins += q->absent;
-				}
-			}
-		} else {
-			for (j = 0; j < n; ++j) {
-				mp_pn_batch0_t *q = &b[j];
-				if (q->id1 != (mp_id_t)-1) continue;
-				q->id1 = htb_put(h1, (uint32_t)(q->en - q->st), q->p, q->hash, &q->absent) + n10;
-				assert(q->absent >= 0);
-				n_ins += q->absent;
-			}
-		}
-		if (n_ins > 0) {
-			for (j = 0; j < n; ++j)
-				if (b[j].absent)
-					mp_pn_phrase0_ins(pd, b[j].p, b[j].en - b[j].st, f0, l1, b[j].strand, b[j].id1);
-		}
-	}
+	if (mp_put_batch(l1, n, a) > 0)
+		for (j = 0; j < n; ++j)
+			if (a[j].absent)
+				mp_pn_phrase0_ins(pd, a[j].p, a[j].len, f0, l1, b[j].strand, a[j].id);
 	for (j = 0; j < n; ++j) {
 		mp_pn_batch0_t *q = &b[j];
-		pd->str[q->out_pos] = q->id1 << 1 | (q->strand < 0);
+		pd->str[q->out_pos] = a[j].id << 1 | (q->strand < 0);
 		if (q->key != 0) {
 			uint32_t idx = mp_pn_p0cache_idx(q->key);
 			cache[idx].key = q->key;
-			cache[idx].id1 = q->id1;
+			cache[idx].id1 = a[j].id;
 		}
 	}
 }
@@ -480,11 +412,8 @@ void mp_pn_parse0_batch(mp_pn_buf_t *pd, uint64_t len, const uint8_t *str, const
  *******************/
 
 typedef struct {
-	uint64_t st, en, hash;
-	const mp_id_t *p; // canonical phrase: in pd->str[] if on the forward strand; in a side buffer otherwise
-	const uint8_t *cand; // candidate blob pointer from htb_prefetch_blob_ptr()
-	int32_t strand, absent;
-	mp_id_t id1;
+	uint64_t st, en;
+	int32_t strand;
 } mp_pn_batch1_t;
 
 static inline const mp_fp_t *mp_pn_fptr_fast(uint64_t n0, const mp_fp_t *f0, const mp_fp_t *f1, mp_id_t s)
@@ -530,24 +459,15 @@ static inline int mp_pn_strand1_fp(uint64_t len, const mp_id_t *str, const mp_fp
 
 static void mp_pn_phrase1_ins_fp(mp_pn_buf_t *pd, uint64_t len, const mp_fp_t *fp_f, const mp_fp_t *fp_r, mp_lvlb_t *l1, int32_t strand, mp_id_t id1)
 { // create new ID and fingerprint at level k+1
-	uint64_t t, n10 = l1->h0? l1->h0->count : 0;
-	const mp_fp_t *src;
-	if (strand >= 0) {
-		src = fp_f;
-	} else {
+	const mp_fp_t *src = fp_f;
+	if (strand < 0) {
 		uint64_t i;
 		kom_grow(mp_fp_t, pd->buf, len - 1, pd->m_buf);
 		for (i = 0; i < len; ++i)
 			pd->buf[i] = fp_r[len - 1 - i];
 		src = pd->buf;
 	}
-	kom_grow(mp_fp_t, l1->f1, (id1 - n10) * 2 + 1, l1->m_f1);
-	t = (id1 - n10) << 1;
-	l1->f1[t] = (mp_fp_t)XXH3_64bits(src, len * sizeof(mp_fp_t));
-	if (strand != 0) { // if not palindrome
-		mp_fp_t x = mp_pn_hash_fp(l1->f1[t]);
-		l1->f1[t^1] = x + (x == l1->f1[t]); // make sure forward and revcomp get different fingerprints
-	} else l1->f1[t^1] = l1->f1[t]; // if palindrome, both strands get the same fingerprint
+	mp_pn_set_fp(l1, id1, len, src, strand);
 }
 
 static void mp_pn_grow_fp_slow(mp_fp_t **fp_f, mp_fp_t **fp_r, uint64_t *m_fp, uint64_t k, const mp_fp_t *fp_f_s, const mp_fp_t *fp_r_s)
@@ -577,12 +497,9 @@ static inline void mp_pn_grow_fp(mp_fp_t **fp_f, mp_fp_t **fp_r, uint64_t *m_fp,
 static void mp_pn_phrase1_batch(mp_pn_buf_t *pd, mp_lvlb_t *l1, int32_t n, mp_pn_batch1_t *b, uint64_t batch_st,
                                 const mp_fp_t *fp_f, const mp_fp_t *fp_r, mp_id_t **rc, uint64_t *m_rc, const mp_id_t *rc_s)
 {
-	int32_t j, n_miss = 0, n_ins = 0;
+	int32_t j;
 	uint64_t i, tot = b[n - 1].en - b[0].st;
-	mp_id_t n10 = l1->h0? l1->h0->count : 0;
-	const htb_map_t *h0 = l1->h0;
-	htb_map_t *h1 = l1->h1;
-	int pref_h1 = (h1->count >= 4096);
+	mp_put_t a[MP_PN_BATCH_SIZE];
 
 	if (tot > *m_rc) { // enough even if every phrase is on the reverse strand
 		if (*rc != rc_s) free(*rc);
@@ -594,82 +511,28 @@ static void mp_pn_phrase1_batch(mp_pn_buf_t *pd, mp_lvlb_t *l1, int32_t n, mp_pn
 		uint64_t st = q->st, len = q->en - st;
 		const mp_fp_t *f_st = &fp_f[st - batch_st];
 		const mp_fp_t *r_st = &fp_r[st - batch_st];
+		const mp_id_t *p = &pd->str[st]; // pd->str[] is not overwritten until the whole batch is done
 		q->strand = mp_pn_strand1_fp(len, &pd->str[st], f_st, r_st);
 		if (q->strand < 0) { // keep the revcomp in rc[]; pd->buf is shared by all phrases and can't hold it
 			mp_id_t *c = &(*rc)[tot];
 			for (i = 0; i < len; ++i) {
-				mp_id_t a = pd->str[st + i];
-				c[len - 1 - i] = f_st[i] == r_st[i]? a : a ^ 1;
+				mp_id_t x = pd->str[st + i];
+				c[len - 1 - i] = f_st[i] == r_st[i]? x : x ^ 1;
 			}
-			q->p = c, tot += len;
-		} else q->p = &pd->str[st]; // pd->str[] is not overwritten until the whole batch is done
-		q->hash = XXH3_64bits(q->p, len * sizeof(mp_id_t));
-		q->id1 = (mp_id_t)-1, q->absent = 0;
-		if (h0) htb_prefetch_bucket(h0, q->hash);
-		else if (pref_h1) htb_prefetch_bucket(h1, q->hash);
+			p = c, tot += len;
+		}
+		mp_put_prep(l1, &a[j], len * sizeof(mp_id_t), p, XXH3_64bits(p, len * sizeof(mp_id_t)));
 	}
-	if (h0) { // look up the frozen global table
+	if (mp_put_batch(l1, n, a) > 0) {
 		for (j = 0; j < n; ++j) {
-			b[j].cand = htb_prefetch_blob_ptr(h0, b[j].hash);
-			if (b[j].cand == 0 && pref_h1)
-				htb_prefetch_bucket(h1, b[j].hash);
-		}
-		for (j = 0; j < n; ++j) {
-			mp_pn_batch1_t *q = &b[j];
-			uint32_t blen = (uint32_t)((q->en - q->st) * sizeof(mp_id_t));
-			if (q->cand == 0) {
-				++n_miss;
-			} else if (htb_blob_eq(q->cand, blen, q->p)) {
-				q->id1 = htb_blob_id(q->cand);
-			} else { // rare 32-bit hash collision
-				q->id1 = htb_get(h0, blen, q->p, q->hash);
-				if (q->id1 == (mp_id_t)-1) {
-					++n_miss;
-					if (pref_h1) htb_prefetch_bucket(h1, q->hash);
-				}
-			}
-		}
-	} else {
-		n_miss = n;
-	}
-	if (n_miss > 0) {
-		if (pref_h1) {
-			for (j = 0; j < n; ++j)
-				if (b[j].id1 == (mp_id_t)-1)
-					b[j].cand = htb_prefetch_blob_ptr(h1, b[j].hash);
-			for (j = 0; j < n; ++j) { // insert in phrase order
-				mp_pn_batch1_t *q = &b[j];
-				uint32_t blen;
-				if (q->id1 != (mp_id_t)-1) continue;
-				blen = (uint32_t)((q->en - q->st) * sizeof(mp_id_t));
-				if (q->cand && htb_blob_eq(q->cand, blen, q->p)) {
-					q->id1 = htb_blob_id(q->cand) + n10;
-				} else {
-					q->id1 = htb_put(h1, blen, q->p, q->hash, &q->absent) + n10;
-					assert(q->absent >= 0); // may happen when there is not enough memory
-					n_ins += q->absent;
-				}
-			}
-		} else {
-			for (j = 0; j < n; ++j) {
-				mp_pn_batch1_t *q = &b[j];
-				if (q->id1 != (mp_id_t)-1) continue;
-				q->id1 = htb_put(h1, (uint32_t)((q->en - q->st) * sizeof(mp_id_t)), q->p, q->hash, &q->absent) + n10;
-				assert(q->absent >= 0);
-				n_ins += q->absent;
-			}
-		}
-		if (n_ins > 0) {
-			for (j = 0; j < n; ++j) {
-				if (b[j].absent) {
-					uint64_t off = b[j].st - batch_st;
-					mp_pn_phrase1_ins_fp(pd, b[j].en - b[j].st, &fp_f[off], &fp_r[off], l1, b[j].strand, b[j].id1);
-				}
+			if (a[j].absent) {
+				uint64_t off = b[j].st - batch_st;
+				mp_pn_phrase1_ins_fp(pd, b[j].en - b[j].st, &fp_f[off], &fp_r[off], l1, b[j].strand, a[j].id);
 			}
 		}
 	}
 	for (j = 0; j < n; ++j) // write in place: pd->l_str <= b[j].st < l_str0 <= pd->m_str
-		pd->str[pd->l_str++] = b[j].id1 << 1 | (b[j].strand < 0);
+		pd->str[pd->l_str++] = a[j].id << 1 | (b[j].strand < 0);
 }
 
 int64_t mp_pn_parse1_batch(mp_pn_buf_t *pd, const mp_lvlb_t *l0, mp_lvlb_t *l1)
