@@ -118,7 +118,7 @@ int main_merge(int argc, char *argv[])
 			fprintf(stderr, "[M::%s] processed MPD file '%s'\n", __func__, argv[i]);
 	}
 	if (fn_out) {
-		mp_raw_t *d = mp_raw_from_build(b); // b is destroyed here
+		mp_raw_t *d = mp_raw_from_build(b, 0); // b is destroyed here
 		mp_raw_write(fn_out, d);
 		mp_raw_destroy(d);
 	}

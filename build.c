@@ -127,7 +127,7 @@ mp_raw_t *mp_build_file(const mp_bopt_t *opt, mp_build_t *b0, const char *fn)
 			pl.b0->n_lvl = pl.b0->n_lvl > (x&0xff) + 1? pl.b0->n_lvl : (x&0xff) + 1;
 			mp_build_add_label(pl.b0, pl.ks->name.s, x);
 		}
-		d = mp_raw_from_build(pl.b0);
+		d = mp_raw_from_build(pl.b0, 0);
 	} else { // multi-threaded mode
 		pl.h = mp_strmap_init();
 		for (i = 0; i < b0->n_str; ++i) { // strings already in the archive given by -i come first
@@ -139,11 +139,7 @@ mp_raw_t *mp_build_file(const mp_bopt_t *opt, mp_build_t *b0, const char *fn)
 		}
 		kt_pipeline(pl_thread, worker_pipeline, &pl, 2);
 		mp_strmap_destroy(pl.h);
-		d = mp_raw_from_build(pl.b0);
-		mp_raw_reorder_label(d, pl.label);
-		mp_raw_index_label(d);
-		mp_norm(d);
-		mp_raw_infer_len(d);
+		d = mp_raw_from_build(pl.b0, pl.label);
 		for (i = 0; i < pl.n_label; ++i) free(pl.label[i]);
 		free(pl.label);
 	}

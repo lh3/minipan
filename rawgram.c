@@ -114,7 +114,7 @@ static void mp_raw_b2d1(const mp_lvlb_t *b, mp_lvlr_t *d, int is0, uint64_t n_id
 	free(a);
 }
 
-mp_raw_t *mp_raw_from_build(mp_build_t *b) // b is destroy after the call
+mp_raw_t *mp_raw_from_build(mp_build_t *b, char **label) // b is destroy after the call
 {
 	mp_raw_t *d;
 	uint64_t l_labels, n_id_prev;
@@ -151,6 +151,10 @@ mp_raw_t *mp_raw_from_build(mp_build_t *b) // b is destroy after the call
 	}
 	d->n_lvl = i;
 	free(b);
+	if (label != 0) {
+		mp_raw_reorder_label(d, label);
+		mp_norm(d);
+	}
 	mp_raw_infer_len(d);
 	n_dup = mp_raw_index_label(d);
 	if (kom_verbose >= 2 && n_dup != 0)

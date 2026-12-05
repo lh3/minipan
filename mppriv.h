@@ -65,7 +65,7 @@ void mp_pn_phrase1(mp_pn_buf_t *pd, const mp_lvlb_t *l0, uint64_t st, uint64_t e
 mp_build_t *mp_build_init(mp_alphabet_t at);
 void mp_build_destroy(mp_build_t *b);
 void mp_build_add_label(mp_build_t *b, const char *label, uint64_t head);
-mp_raw_t *mp_raw_from_build(mp_build_t *b); // b is destroy after the call
+mp_raw_t *mp_raw_from_build(mp_build_t *b, char **label); // b is destroy after the call
 void mp_raw_infer_len(mp_raw_t *d); // assuming lvl[].off and lvl[].a are set
 int32_t mp_raw_index_label(mp_raw_t *d);
 void mp_raw_destroy(mp_raw_t *d);
