@@ -51,8 +51,6 @@ struct mp_build_s {
 	htb_chunk_t *labels;
 };
 
-typedef struct { uint64_t x, y; } mp128_t;
-
 typedef struct { // a phrase to find or insert with mp_put_batch()
 	uint64_t hash;
 	const uint8_t *p; // canonical phrase
