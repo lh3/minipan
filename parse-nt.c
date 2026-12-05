@@ -229,8 +229,9 @@ int64_t mp_pn_parse1(mp_pn_buf_t *pd, const mp_lvlb_t *l0, mp_lvlb_t *l1)
 		h[1] = mp_pn_gap_hash1(l0, pd->str[0], pd->str[1]);
 		h[2] = mp_pn_gap_hash1(l0, pd->str[1], pd->str[2]);
 		for (i = 3; i < l_str0; ++i) {
-			if (i + MP_PN_PREFETCH_DIST < l_str0)
+			if (i + MP_PN_PREFETCH_DIST < l_str0) {
 				__builtin_prefetch(mp_pn_fptr(l0, pd->str[i + MP_PN_PREFETCH_DIST]));
+			}
 			h[0] = h[1], h[1] = h[2];
 			h[2] = mp_pn_gap_hash1(l0, pd->str[i-1], pd->str[i]);
 			if (h[1] < h[0] && h[1] < h[2]) { // cut at offset i
@@ -247,7 +248,7 @@ int64_t mp_pn_parse1(mp_pn_buf_t *pd, const mp_lvlb_t *l0, mp_lvlb_t *l1)
  * Level-1 batched *
  *******************/
 
-#define MP_PN_BATCH_SIZE 8 // MUST BE power of 2
+#define MP_PN_QUEUE_SIZE 8 // MUST BE power of 2
 
 typedef struct {
 	int32_t step, strand;
@@ -257,19 +258,19 @@ typedef struct {
 
 typedef struct { // a simplified version of kdq
 	int32_t front, count;
-	tq_elem_t a[MP_PN_BATCH_SIZE];
+	tq_elem_t a[MP_PN_QUEUE_SIZE];
 } tiny_queue_t;
 
 static inline void tq_push(tiny_queue_t *q, tq_elem_t x)
 {
-	q->a[((q->count++) + q->front) & (MP_PN_BATCH_SIZE - 1)] = x;
+	q->a[((q->count++) + q->front) & (MP_PN_QUEUE_SIZE - 1)] = x;
 }
 
 static inline tq_elem_t tq_shift(tiny_queue_t *q)
 {
 	tq_elem_t x;
 	x = q->a[q->front++];
-	q->front &= MP_PN_BATCH_SIZE - 1;
+	q->front &= MP_PN_QUEUE_SIZE - 1;
 	--q->count;
 	return x;
 }
@@ -305,7 +306,7 @@ int64_t mp_pn_parse1_batch(mp_pn_buf_t *pd, const mp_lvlb_t *l0, mp_lvlb_t *l1)
 	p->x = i0, p->y = l_str0;
 
 	memset(&q, 0, sizeof(q));
-	for (i = 0; i < MP_PN_BATCH_SIZE && i < n_a; ++i) {
+	for (i = 0; i < MP_PN_QUEUE_SIZE && i < n_a; ++i) {
 		tq_elem_t x;
 		x.i = i, x.step = 0, x.p = 0, x.m_p = 0;
 		tq_push(&q, x);
@@ -385,7 +386,7 @@ uint64_t mp_pn_parse(int32_t n_lvl, mp_lvlb_t *lvl, uint64_t len, const uint8_t 
 	mp_pn_parse0(&pd, len, str, f0, &lvl[1]);
 	if (pd.l_str > 1) {
 		for (i = 2; i < n_lvl; ++i) {
-			mp_pn_parse1(&pd, &lvl[i-1], &lvl[i]);
+			mp_pn_parse1_batch(&pd, &lvl[i-1], &lvl[i]);
 			if (pd.l_str == 1) break;
 		}
 	}
