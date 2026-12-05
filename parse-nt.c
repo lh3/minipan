@@ -244,11 +244,239 @@ int64_t mp_pn_parse1(mp_pn_buf_t *pd, const mp_lvlb_t *l0, mp_lvlb_t *l1)
 }
 
 /*******************
- * Level-1 batched *
+ * Level-0 batched *
  *******************/
 
-#define MP_PN_BATCH_SIZE 32
-#define MP_PN_STACK_BUF  256
+#define MP_PN_BATCH_SIZE   32
+#define MP_PN_STACK_BUF    256
+#define MP_PN_P0CACHE_BITS 14
+#define MP_PN_P0CACHE_SIZE (1U << MP_PN_P0CACHE_BITS)
+
+typedef struct {
+	uint32_t key; // 2-bit packed canonical ACGT sequence with leading 1-bit sentinel (len 1..15); 0 = empty
+	mp_id_t id1;
+} mp_pn_p0cache_t;
+
+typedef struct {
+	uint64_t st, en, out_pos, hash;
+	const uint8_t *p;
+	const uint8_t *cand;
+	uint32_t key;
+	int32_t strand, absent;
+	mp_id_t id1;
+} mp_pn_batch0_t;
+
+static inline uint32_t mp_pn_p0cache_idx(uint32_t key)
+{
+	return (key * 2654435769U) >> (32 - MP_PN_P0CACHE_BITS);
+}
+
+static void mp_pn_phrase0_ins(mp_pn_buf_t *pd, const uint8_t *p, uint64_t len, const uint64_t *f0, mp_lvlb_t *l1, int32_t strand, mp_id_t id1)
+{ // create new fingerprint at level 1 from already-canonical phrase p[0..len-1]
+	uint64_t i, t, n10 = l1->h0? l1->h0->count : 0;
+	kom_grow(uint64_t, pd->buf, len - 1, pd->m_buf);
+	for (i = 0; i < len; ++i)
+		pd->buf[i] = f0[p[i]];
+	kom_grow(uint64_t, l1->f1, (id1 - n10) * 2 + 1, l1->m_f1);
+	t = (id1 - n10) << 1;
+	l1->f1[t] = XXH3_64bits(pd->buf, len * 8);
+	if (strand != 0) { // if not palindrome
+		uint64_t x = mp_pn_hash64(l1->f1[t]);
+		l1->f1[t^1] = x + (x == l1->f1[t]); // make sure forward and revcomp get different fingerprints
+	} else l1->f1[t^1] = l1->f1[t]; // if palindrome, both strands get the same fingerprint
+}
+
+static void mp_pn_phrase0_batch(mp_pn_buf_t *pd, const uint8_t *str, const uint64_t *f0, mp_lvlb_t *l1,
+                                int32_t n, mp_pn_batch0_t *b, mp_pn_p0cache_t *cache,
+                                uint8_t **rc, uint64_t *m_rc, const uint8_t *rc_s)
+{
+	int32_t j, n_miss = 0, n_ins = 0;
+	uint64_t i, tot = 0;
+	const htb_map_t *h0 = l1->h0;
+	htb_map_t *h1 = l1->h1;
+	mp_id_t n10 = h0? h0->count : 0;
+	int pref_h1 = (h1->count >= 4096);
+
+	for (j = 0; j < n; ++j) tot += b[j].en - b[j].st;
+	if (tot > *m_rc) {
+		if (*rc != rc_s) free(*rc);
+		*m_rc = tot + (tot >> 1) + 16;
+		*rc = kom_malloc(uint8_t, *m_rc);
+	}
+	for (j = 0, tot = 0; j < n; ++j) {
+		mp_pn_batch0_t *q = &b[j];
+		uint64_t st = q->st, len = q->en - st;
+		if (q->key == 0)
+			q->strand = mp_pn_strand0(len, &str[st]);
+		if (q->strand < 0) {
+			uint8_t *c = &(*rc)[tot];
+			for (i = 0; i < len; ++i)
+				c[len - 1 - i] = mp_pn_comp0(str[st + i]);
+			q->p = c, tot += len;
+		} else q->p = &str[st];
+		q->hash = XXH3_64bits(q->p, len);
+		q->id1 = (mp_id_t)-1, q->absent = 0;
+		if (h0) htb_prefetch_bucket(h0, q->hash);
+		else if (pref_h1) htb_prefetch_bucket(h1, q->hash);
+	}
+	if (h0) {
+		for (j = 0; j < n; ++j) {
+			b[j].cand = htb_prefetch_blob_ptr(h0, b[j].hash);
+			if (b[j].cand == 0 && pref_h1)
+				htb_prefetch_bucket(h1, b[j].hash);
+		}
+		for (j = 0; j < n; ++j) {
+			mp_pn_batch0_t *q = &b[j];
+			uint32_t blen = (uint32_t)(q->en - q->st);
+			if (q->cand == 0) {
+				++n_miss;
+			} else if (htb_blob_eq(q->cand, blen, q->p)) {
+				q->id1 = htb_blob_id(q->cand);
+			} else { // rare 32-bit hash collision
+				q->id1 = htb_get(h0, blen, q->p, q->hash);
+				if (q->id1 == (mp_id_t)-1) {
+					++n_miss;
+					if (pref_h1) htb_prefetch_bucket(h1, q->hash);
+				}
+			}
+		}
+	} else {
+		n_miss = n;
+	}
+	if (n_miss > 0) {
+		if (pref_h1) {
+			for (j = 0; j < n; ++j)
+				if (b[j].id1 == (mp_id_t)-1)
+					b[j].cand = htb_prefetch_blob_ptr(h1, b[j].hash);
+			for (j = 0; j < n; ++j) {
+				mp_pn_batch0_t *q = &b[j];
+				uint32_t blen;
+				if (q->id1 != (mp_id_t)-1) continue;
+				blen = (uint32_t)(q->en - q->st);
+				if (q->cand && htb_blob_eq(q->cand, blen, q->p)) {
+					q->id1 = htb_blob_id(q->cand) + n10;
+				} else {
+					q->id1 = htb_put(h1, blen, q->p, q->hash, &q->absent) + n10;
+					assert(q->absent >= 0);
+					n_ins += q->absent;
+				}
+			}
+		} else {
+			for (j = 0; j < n; ++j) {
+				mp_pn_batch0_t *q = &b[j];
+				if (q->id1 != (mp_id_t)-1) continue;
+				q->id1 = htb_put(h1, (uint32_t)(q->en - q->st), q->p, q->hash, &q->absent) + n10;
+				assert(q->absent >= 0);
+				n_ins += q->absent;
+			}
+		}
+		if (n_ins > 0) {
+			for (j = 0; j < n; ++j)
+				if (b[j].absent)
+					mp_pn_phrase0_ins(pd, b[j].p, b[j].en - b[j].st, f0, l1, b[j].strand, b[j].id1);
+		}
+	}
+	for (j = 0; j < n; ++j) {
+		mp_pn_batch0_t *q = &b[j];
+		pd->str[q->out_pos] = q->id1 << 1 | (q->strand < 0);
+		if (q->key != 0) {
+			uint32_t idx = mp_pn_p0cache_idx(q->key);
+			cache[idx].key = q->key;
+			cache[idx].id1 = q->id1;
+		}
+	}
+}
+
+void mp_pn_parse0_batch(mp_pn_buf_t *pd, uint64_t len, const uint8_t *str, const uint64_t *f0, mp_lvlb_t *l1)
+{
+	uint64_t i, i0 = 0, out_pos = 0, tab[25], cut_bits[64], m_rc = 512;
+	uint32_t a, b0, c, d, w;
+	int32_t n = 0;
+	int64_t init_m;
+	uint8_t rc_s[512], *rc = rc_s;
+	mp_pn_p0cache_t *cache; // HL: for fast processing of short phrases
+	mp_pn_batch0_t b[MP_PN_BATCH_SIZE];
+
+	if (len < 2048) {
+		mp_pn_parse0(pd, len, str, f0, l1);
+		return;
+	}
+	pd->l_str = 0;
+	if (l1->h1 == 0) l1->h1 = htb_init(2, 20);
+	init_m = (int64_t)((len >> 2) + (len >> 5) + 64);
+	if (init_m > pd->m_str) {
+		pd->m_str = init_m;
+		pd->str = kom_realloc(mp_id_t, pd->str, pd->m_str);
+	}
+	cache = kom_calloc(mp_pn_p0cache_t, MP_PN_P0CACHE_SIZE);
+	memset(cut_bits, 0, sizeof(cut_bits));
+	for (a = 0; a < 5; ++a)
+		for (b0 = 0; b0 < 5; ++b0)
+			tab[a * 5 + b0] = mp_pn_gap_hash0(a, b0, f0);
+	for (a = 0; a < 5; ++a) // HL: cut_bits[] for faster cut query; not sure if this is necessary...
+		for (b0 = 0; b0 < 5; ++b0)
+			for (c = 0; c < 5; ++c) {
+				uint64_t h0 = tab[a * 5 + b0], h1 = tab[b0 * 5 + c];
+				if (h1 >= h0) continue;
+				for (d = 0; d < 5; ++d) {
+					if (h1 < tab[c * 5 + d]) {
+						uint32_t k = a<<9 | b0<<6 | c<<3 | d;
+						cut_bits[k>>6] |= 1ULL << (k & 63);
+					}
+				}
+			}
+
+	w = (uint32_t)str[0]<<6 | (uint32_t)str[1]<<3 | str[2];
+	for (i = 3; i < len; ++i) {
+		w = (w<<3 | str[i]) & 0xfffU;
+		if (cut_bits[w>>6] >> (w & 63) & 1) { // cut at offset i - 1
+			uint64_t en = i - 1, plen = en - i0; // HL: plen = phrase length
+			uint32_t key = 0;
+			int32_t strand = 0;
+			if (__builtin_expect(out_pos >= (uint64_t)pd->m_str, 0))
+				kom_grow(mp_id_t, pd->str, out_pos, pd->m_str);
+			if (plen <= 15) {
+				uint32_t j, fwd = 1, rev = 1, or_all = 0;
+				const uint8_t *s = &str[i0];
+				for (j = 0; j < (uint32_t)plen; ++j) {
+					uint8_t x = s[j];
+					or_all |= x;
+					fwd = fwd<<2 | x;
+					rev = rev<<2 | (3U - s[plen - 1 - j]);
+				}
+				if (or_all < 4) {
+					uint32_t idx;
+					key = fwd >= rev? fwd : rev;
+					idx = mp_pn_p0cache_idx(key);
+					if (cache[idx].key == key) {
+						pd->str[out_pos++] = cache[idx].id1 << 1 | (fwd < rev);
+						i0 = en;
+						continue;
+					}
+					strand = fwd > rev? 1 : (fwd < rev? -1 : 0);
+				}
+			}
+			b[n].st = i0, b[n].en = en, b[n].out_pos = out_pos++, b[n].key = key, b[n].strand = strand;
+			if (++n == MP_PN_BATCH_SIZE) {
+				mp_pn_phrase0_batch(pd, str, f0, l1, n, b, cache, &rc, &m_rc, rc_s);
+				n = 0;
+			}
+			i0 = en;
+		}
+	}
+	if (__builtin_expect(out_pos >= (uint64_t)pd->m_str, 0))
+		kom_grow(mp_id_t, pd->str, out_pos, pd->m_str);
+	b[n].st = i0, b[n].en = len, b[n].out_pos = out_pos++, b[n].key = 0, b[n].strand = 0;
+	++n;
+	mp_pn_phrase0_batch(pd, str, f0, l1, n, b, cache, &rc, &m_rc, rc_s);
+	pd->l_str = out_pos;
+	free(cache);
+	if (rc != rc_s) free(rc);
+}
+
+/*******************
+ * Level-1 batched *
+ *******************/
 
 typedef struct {
 	uint64_t st, en, hash;
@@ -537,7 +765,7 @@ uint64_t mp_pn_parse(int32_t n_lvl, mp_lvlb_t *lvl, uint64_t len, const uint8_t 
 	assert(n_lvl > 0);
 	mp_gen_fp0(5, f0);
 	memset(&pd, 0, sizeof(pd));
-	mp_pn_parse0(&pd, len, str, f0, &lvl[1]);
+	mp_pn_parse0_batch(&pd, len, str, f0, &lvl[1]);
 	if (pd.l_str > 1) {
 		for (i = 2; i < n_lvl; ++i) {
 			mp_pn_parse1_batch(&pd, &lvl[i-1], &lvl[i]);
