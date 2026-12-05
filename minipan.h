@@ -8,7 +8,7 @@
 typedef enum { MP_AT_32=0, MP_AT_NT, MP_AT_AA, MP_AT_ASCII, MP_AT_BYTE } mp_alphabet_t;
 
 typedef uint32_t mp_id_t;
-typedef uint64_t mp_fp_t;
+typedef uint32_t mp_fp_t;
 
 struct mp_build_s;
 typedef struct mp_build_s mp_build_t;

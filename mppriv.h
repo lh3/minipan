@@ -9,7 +9,7 @@
 
 typedef struct {
 	int64_t m_buf;
-	uint64_t *buf; // buffer for revcomp
+	mp_fp_t *buf; // buffer for revcomp and fingerprints
 	int64_t l_str, m_str;
 	mp_id_t *str; // level string
 } mp_pn_buf_t;
@@ -58,7 +58,7 @@ void mp_gen_fp0(uint32_t sz, mp_fp_t *f);
 
 // in parse-nt.c
 uint64_t mp_pn_parse(int32_t n_lvl, mp_lvlb_t *lvl, uint64_t len, const uint8_t *str);
-void mp_pn_phrase0(mp_pn_buf_t *pd, const uint8_t *str, uint64_t st, uint64_t en, const uint64_t *f0, mp_lvlb_t *l1);
+void mp_pn_phrase0(mp_pn_buf_t *pd, const uint8_t *str, uint64_t st, uint64_t en, const mp_fp_t *f0, mp_lvlb_t *l1);
 void mp_pn_phrase1(mp_pn_buf_t *pd, const mp_lvlb_t *l0, uint64_t st, uint64_t en, mp_lvlb_t *l1);
 
 // in dynamic.c

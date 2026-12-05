@@ -13,7 +13,7 @@ int32_t mp_raw_write(const char *fn, const mp_raw_t *d)
 	FILE *fp;
 	int32_t i, at;
 	uint8_t tab[256], zero[8];
-	uint64_t l_labels8;
+	uint64_t l_labels8, z = 0;
 	fp = fn && strcmp(fn, "-")? fopen(fn, "wb") : stdout;
 	if (fp == 0) return -1;
 	at = (int32_t)d->at;
@@ -22,6 +22,8 @@ int32_t mp_raw_write(const char *fn, const mp_raw_t *d)
 	l_labels8 = (d->l_labels + 7) / 8 * 8;
 	fwrite(MP_RAW_MAGIC, 1, 4, fp);
 	fwrite(&at, 4, 1, fp);
+	z = 1ULL<<8 | sizeof(mp_fp_t); // 1 for XXH3_64bits
+	fwrite(&z, 8, 1, fp);
 	fwrite(&l_labels8, 8, 1, fp);
 	fwrite(&d->n_str, 4, 1, fp);
 	fwrite(&d->n_lvl, 4, 1, fp);
@@ -54,15 +56,17 @@ mp_raw_t *mp_raw_read(const char *fn)
 	int32_t i, at;
 	uint8_t tab[256];
 	char magic[4], *p;
+	uint64_t z;
 	fp = fn && strcmp(fn, "-")? fopen(fn, "rb") : stdin;
 	if (fp == 0) return 0;
 	fread(magic, 1, 4, fp);
-	if (strncmp(magic, MP_RAW_MAGIC, 4) != 0) {
+	fread(&at, 4, 1, fp);
+	fread(&z, 8, 1, fp);
+	if (strncmp(magic, MP_RAW_MAGIC, 4) != 0 || z != (1ULL<<8|sizeof(mp_fp_t))) {
 		fclose(fp);
 		return 0;
 	}
 	d = kom_calloc(mp_raw_t, 1);
-	fread(&at, 4, 1, fp);
 	d->at = (mp_alphabet_t)at;
 	fread(&d->l_labels, 8, 1, fp);
 	fread(&d->n_str, 4, 1, fp);

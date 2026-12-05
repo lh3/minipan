@@ -5,30 +5,31 @@
 #include "kommon.h"
 #include "xxh-lite.h"
 
-static inline uint64_t mp_pn_hash64(uint64_t x)
+static inline mp_fp_t mp_pn_hash_fp(mp_fp_t v)
 {
+	uint64_t x = v;
 	x ^= x >> 30;
 	x *= 0xbf58476d1ce4e5b9ULL;
 	x ^= x >> 27;
 	x *= 0x94d049bb133111ebULL;
 	x ^= x >> 31;
-	return x;
+	return (mp_fp_t)x;
 }
 
 /***********
  * Level 0 *
  ***********/
 
-static inline uint64_t mp_pn_gap_hash0(uint8_t fa, uint8_t fb, const uint64_t *f)
+static inline uint64_t mp_pn_gap_hash0(uint8_t fa, uint8_t fb, const mp_fp_t *f)
 {
 	uint8_t ra = mp_pn_comp0(fa);
 	uint8_t rb = mp_pn_comp0(fb);
-	uint64_t x[2];
+	mp_fp_t x[2];
 	if (fa < rb || (fa == rb && fb < ra))
 		x[0] = f[fa], x[1] = f[fb];
 	else
 		x[0] = f[rb], x[1] = f[ra];
-	return XXH3_64bits(x, 16);
+	return XXH3_64bits(x, sizeof(x));
 }
 
 static int32_t mp_pn_strand0(uint64_t len, const uint8_t *str)
@@ -42,7 +43,7 @@ static int32_t mp_pn_strand0(uint64_t len, const uint8_t *str)
 	return 0;
 }
 
-void mp_pn_phrase0(mp_pn_buf_t *pd, const uint8_t *str, uint64_t st, uint64_t en, const uint64_t *f0, mp_lvlb_t *l1)
+void mp_pn_phrase0(mp_pn_buf_t *pd, const uint8_t *str, uint64_t st, uint64_t en, const mp_fp_t *f0, mp_lvlb_t *l1)
 {
 	uint64_t i, hash64;
 	int32_t strand;
@@ -52,9 +53,9 @@ void mp_pn_phrase0(mp_pn_buf_t *pd, const uint8_t *str, uint64_t st, uint64_t en
 	assert(en > st);
 	strand = mp_pn_strand0(en - st, &str[st]);
 	if (strand < 0) { // add the revcomp
-		uint64_t t = (en - st + 7) >> 3;
+		uint64_t t = (en - st + sizeof(mp_fp_t) - 1) / sizeof(mp_fp_t);
 		uint8_t *buf8;
-		kom_grow(uint64_t, pd->buf, t - 1, pd->m_buf);
+		kom_grow(mp_fp_t, pd->buf, t - 1, pd->m_buf);
 		buf8 = (uint8_t*)pd->buf;
 		for (i = 0; i < en - st; ++i)
 			buf8[en - st - 1 - i] = mp_pn_comp0(str[st + i]);
@@ -69,7 +70,7 @@ void mp_pn_phrase0(mp_pn_buf_t *pd, const uint8_t *str, uint64_t st, uint64_t en
 		assert(absent >= 0); // may happen when there is not enough memory
 		if (absent) { // create new ID and fingerprint at level k+1
 			uint64_t t;
-			kom_grow(uint64_t, pd->buf, en - st - 1, pd->m_buf);
+			kom_grow(mp_fp_t, pd->buf, en - st - 1, pd->m_buf);
 			if (strand >= 0) {
 				for (i = 0; i < en - st; ++i)
 					pd->buf[i] = f0[str[st + i]];
@@ -77,11 +78,11 @@ void mp_pn_phrase0(mp_pn_buf_t *pd, const uint8_t *str, uint64_t st, uint64_t en
 				for (i = 0; i < en - st; ++i)
 					pd->buf[i] = f0[mp_pn_comp0(str[en - 1 - i])];
 			}
-			kom_grow(uint64_t, l1->f1, (id1 - n10) * 2 + 1, l1->m_f1);
+			kom_grow(mp_fp_t, l1->f1, (id1 - n10) * 2 + 1, l1->m_f1);
 			t = (id1 - n10) << 1;
-			l1->f1[t] = XXH3_64bits(pd->buf, (en - st) * 8);
+			l1->f1[t] = (mp_fp_t)XXH3_64bits(pd->buf, (en - st) * sizeof(mp_fp_t));
 			if (strand != 0) { // if not palindrome
-				uint64_t x = mp_pn_hash64(l1->f1[t]);
+				mp_fp_t x = mp_pn_hash_fp(l1->f1[t]);
 				l1->f1[t^1] = x + (x == l1->f1[t]); // make sure forward and revcomp get different fingerprints
 			} else l1->f1[t^1] = l1->f1[t]; // if palindrome, both strands get the same fingerprint
 		}
@@ -90,7 +91,7 @@ void mp_pn_phrase0(mp_pn_buf_t *pd, const uint8_t *str, uint64_t st, uint64_t en
 	pd->str[pd->l_str++] = id1 << 1 | (strand < 0);
 }
 
-void mp_pn_parse0(mp_pn_buf_t *pd, uint64_t len, const uint8_t *str, const uint64_t *f0, mp_lvlb_t *l1)
+void mp_pn_parse0(mp_pn_buf_t *pd, uint64_t len, const uint8_t *str, const mp_fp_t *f0, mp_lvlb_t *l1)
 {
 	uint64_t i, j, i0 = 0, tab[25];
 	pd->l_str = 0;
@@ -120,7 +121,7 @@ void mp_pn_parse0(mp_pn_buf_t *pd, uint64_t len, const uint8_t *str, const uint6
 
 #define MP_PN_PREFETCH_DIST 16
 
-static inline const uint64_t *mp_pn_fptr(const mp_lvlb_t *l0, uint64_t id0)
+static inline const mp_fp_t *mp_pn_fptr(const mp_lvlb_t *l0, uint64_t id0)
 {
 	uint64_t n0 = l0->h0? l0->h0->count : 0;
 	return id0>>1 < n0? &l0->f0[id0] : &l0->f1[id0 - (n0<<1)];
@@ -128,30 +129,30 @@ static inline const uint64_t *mp_pn_fptr(const mp_lvlb_t *l0, uint64_t id0)
 
 static inline uint32_t mp_pn_comp1(const mp_lvlb_t *l0, mp_id_t a)
 {
-	const uint64_t *f = mp_pn_fptr(l0, a & ~(mp_id_t)1);
+	const mp_fp_t *f = mp_pn_fptr(l0, a & ~(mp_id_t)1);
 	return f[0] == f[1]? a : a^1;
 }
 
 static inline uint64_t mp_pn_gap_hash1(const mp_lvlb_t *l0, uint32_t a, uint32_t b)
 {
-	uint64_t x[2];
-	uint64_t ffa = *mp_pn_fptr(l0, a);
-	uint64_t ffb = *mp_pn_fptr(l0, b);
-	uint64_t fra = *mp_pn_fptr(l0, a^1);
-	uint64_t frb = *mp_pn_fptr(l0, b^1);
+	mp_fp_t x[2];
+	mp_fp_t ffa = *mp_pn_fptr(l0, a);
+	mp_fp_t ffb = *mp_pn_fptr(l0, b);
+	mp_fp_t fra = *mp_pn_fptr(l0, a^1);
+	mp_fp_t frb = *mp_pn_fptr(l0, b^1);
 	if (ffa < frb || (ffa == frb && ffb < fra))
 		x[0] = ffa, x[1] = ffb;
 	else
 		x[0] = frb, x[1] = fra;
-	return XXH3_64bits(x, 16);
+	return XXH3_64bits(x, sizeof(x));
 }
 
 static int mp_pn_strand1(const mp_lvlb_t *l0, uint64_t len, const uint32_t *str)
 {
 	uint64_t j;
 	for (j = 0; j < (len + 1) >> 1; ++j) {
-		uint64_t ffa = *mp_pn_fptr(l0, str[j]);
-		uint64_t frb = *mp_pn_fptr(l0, str[len - 1 - j] ^ 1);
+		mp_fp_t ffa = *mp_pn_fptr(l0, str[j]);
+		mp_fp_t frb = *mp_pn_fptr(l0, str[len - 1 - j] ^ 1);
 		if (ffa != frb) return ffa > frb? 1 : -1;
 	}
 	// all fingerprints tie; confirm with symbols in case of fingerprint collisions
@@ -165,9 +166,9 @@ static const uint32_t *mp_pn_phrase1_hash(mp_pn_buf_t *pd, const mp_lvlb_t *l0, 
 {
 	const uint32_t *p;
 	if (strand < 0) { // add the revcomp
-		uint64_t i, t = (en - st + 1) >> 1; // TODO: this assumes mp_id_t is uint32_t
+		uint64_t i, t = ((en - st) * sizeof(mp_id_t) + sizeof(mp_fp_t) - 1) / sizeof(mp_fp_t);
 		mp_id_t *buf;
-		kom_grow(uint64_t, pd->buf, t - 1, pd->m_buf);
+		kom_grow(mp_fp_t, pd->buf, t - 1, pd->m_buf);
 		buf = (mp_id_t*)pd->buf;
 		for (i = 0; i < en - st; ++i)
 			buf[en - st - 1 - i] = mp_pn_comp1(l0, pd->str[st + i]);
@@ -180,7 +181,7 @@ static const uint32_t *mp_pn_phrase1_hash(mp_pn_buf_t *pd, const mp_lvlb_t *l0, 
 static void mp_pn_phrase1_ins(mp_pn_buf_t *pd, const mp_lvlb_t *l0, uint64_t st, uint64_t en, mp_lvlb_t *l1, int32_t strand, mp_id_t id1)
 { // create new ID and fingerprint at level k+1
 	uint64_t i, t, n10 = l1->h0? l1->h0->count : 0;
-	kom_grow(uint64_t, pd->buf, en - st - 1, pd->m_buf);
+	kom_grow(mp_fp_t, pd->buf, en - st - 1, pd->m_buf);
 	if (strand >= 0) {
 		for (i = 0; i < en - st; ++i)
 			pd->buf[i] = *mp_pn_fptr(l0, pd->str[st + i]);
@@ -188,11 +189,11 @@ static void mp_pn_phrase1_ins(mp_pn_buf_t *pd, const mp_lvlb_t *l0, uint64_t st,
 		for (i = 0; i < en - st; ++i)
 			pd->buf[i] = *mp_pn_fptr(l0, pd->str[en - 1 - i] ^ 1);
 	}
-	kom_grow(uint64_t, l1->f1, (id1 - n10) * 2 + 1, l1->m_f1);
+	kom_grow(mp_fp_t, l1->f1, (id1 - n10) * 2 + 1, l1->m_f1);
 	t = (id1 - n10) << 1;
-	l1->f1[t] = XXH3_64bits(pd->buf, (en - st) * 8);
+	l1->f1[t] = (mp_fp_t)XXH3_64bits(pd->buf, (en - st) * sizeof(mp_fp_t));
 	if (strand != 0) { // if not palindrome
-		uint64_t x = mp_pn_hash64(l1->f1[t]);
+		mp_fp_t x = mp_pn_hash_fp(l1->f1[t]);
 		l1->f1[t^1] = x + (x == l1->f1[t]); // make sure forward and revcomp get different fingerprints
 	} else l1->f1[t^1] = l1->f1[t]; // if palindrome, both strands get the same fingerprint
 }
@@ -271,22 +272,22 @@ static inline uint32_t mp_pn_p0cache_idx(uint32_t key)
 	return (key * 2654435769U) >> (32 - MP_PN_P0CACHE_BITS);
 }
 
-static void mp_pn_phrase0_ins(mp_pn_buf_t *pd, const uint8_t *p, uint64_t len, const uint64_t *f0, mp_lvlb_t *l1, int32_t strand, mp_id_t id1)
+static void mp_pn_phrase0_ins(mp_pn_buf_t *pd, const uint8_t *p, uint64_t len, const mp_fp_t *f0, mp_lvlb_t *l1, int32_t strand, mp_id_t id1)
 { // create new fingerprint at level 1 from already-canonical phrase p[0..len-1]
 	uint64_t i, t, n10 = l1->h0? l1->h0->count : 0;
-	kom_grow(uint64_t, pd->buf, len - 1, pd->m_buf);
+	kom_grow(mp_fp_t, pd->buf, len - 1, pd->m_buf);
 	for (i = 0; i < len; ++i)
 		pd->buf[i] = f0[p[i]];
-	kom_grow(uint64_t, l1->f1, (id1 - n10) * 2 + 1, l1->m_f1);
+	kom_grow(mp_fp_t, l1->f1, (id1 - n10) * 2 + 1, l1->m_f1);
 	t = (id1 - n10) << 1;
-	l1->f1[t] = XXH3_64bits(pd->buf, len * 8);
+	l1->f1[t] = (mp_fp_t)XXH3_64bits(pd->buf, len * sizeof(mp_fp_t));
 	if (strand != 0) { // if not palindrome
-		uint64_t x = mp_pn_hash64(l1->f1[t]);
+		mp_fp_t x = mp_pn_hash_fp(l1->f1[t]);
 		l1->f1[t^1] = x + (x == l1->f1[t]); // make sure forward and revcomp get different fingerprints
 	} else l1->f1[t^1] = l1->f1[t]; // if palindrome, both strands get the same fingerprint
 }
 
-static void mp_pn_phrase0_batch(mp_pn_buf_t *pd, const uint8_t *str, const uint64_t *f0, mp_lvlb_t *l1,
+static void mp_pn_phrase0_batch(mp_pn_buf_t *pd, const uint8_t *str, const mp_fp_t *f0, mp_lvlb_t *l1,
                                 int32_t n, mp_pn_batch0_t *b, mp_pn_p0cache_t *cache,
                                 uint8_t **rc, uint64_t *m_rc, const uint8_t *rc_s)
 {
@@ -387,7 +388,7 @@ static void mp_pn_phrase0_batch(mp_pn_buf_t *pd, const uint8_t *str, const uint6
 	}
 }
 
-void mp_pn_parse0_batch(mp_pn_buf_t *pd, uint64_t len, const uint8_t *str, const uint64_t *f0, mp_lvlb_t *l1)
+void mp_pn_parse0_batch(mp_pn_buf_t *pd, uint64_t len, const uint8_t *str, const mp_fp_t *f0, mp_lvlb_t *l1)
 {
 	uint64_t i, i0 = 0, out_pos = 0, tab[25], cut_bits[64], m_rc = 512;
 	uint32_t a, b0, c, d, w;
@@ -486,36 +487,36 @@ typedef struct {
 	mp_id_t id1;
 } mp_pn_batch1_t;
 
-static inline const uint64_t *mp_pn_fptr_fast(uint64_t n0, const uint64_t *f0, const uint64_t *f1, mp_id_t s)
+static inline const mp_fp_t *mp_pn_fptr_fast(uint64_t n0, const mp_fp_t *f0, const mp_fp_t *f1, mp_id_t s)
 {
 	uint64_t e = s & ~(mp_id_t)1;
 	return s>>1 < n0? &f0[e] : &f1[e - (n0<<1)];
 }
 
-static inline void mp_pn_load_fp(uint64_t n0, const uint64_t *f0, const uint64_t *f1, mp_id_t s, uint64_t *ff, uint64_t *fr)
+static inline void mp_pn_load_fp(uint64_t n0, const mp_fp_t *f0, const mp_fp_t *f1, mp_id_t s, mp_fp_t *ff, mp_fp_t *fr)
 {
-	const uint64_t *fp = mp_pn_fptr_fast(n0, f0, f1, s);
-	uint64_t a = fp[0], b = fp[1];
+	const mp_fp_t *fp = mp_pn_fptr_fast(n0, f0, f1, s);
+	mp_fp_t a = fp[0], b = fp[1];
 	*ff = s&1? b : a;
 	*fr = s&1? a : b;
 }
 
-static inline uint64_t mp_pn_gap_hash1_fp(uint64_t ffa, uint64_t fra, uint64_t ffb, uint64_t frb)
+static inline uint64_t mp_pn_gap_hash1_fp(mp_fp_t ffa, mp_fp_t fra, mp_fp_t ffb, mp_fp_t frb)
 {
-	uint64_t x[2];
+	mp_fp_t x[2];
 	if (ffa < frb || (ffa == frb && ffb < fra))
 		x[0] = ffa, x[1] = ffb;
 	else
 		x[0] = frb, x[1] = fra;
-	return XXH3_64bits(x, 16);
+	return XXH3_64bits(x, sizeof(x));
 }
 
-static inline int mp_pn_strand1_fp(uint64_t len, const mp_id_t *str, const uint64_t *fp_f, const uint64_t *fp_r)
+static inline int mp_pn_strand1_fp(uint64_t len, const mp_id_t *str, const mp_fp_t *fp_f, const mp_fp_t *fp_r)
 {
 	uint64_t j;
 	for (j = 0; j < (len + 1) >> 1; ++j) {
-		uint64_t ffa = fp_f[j];
-		uint64_t frb = fp_r[len - 1 - j];
+		mp_fp_t ffa = fp_f[j];
+		mp_fp_t frb = fp_r[len - 1 - j];
 		if (ffa != frb) return ffa > frb? 1 : -1;
 	}
 	// all fingerprints tie; confirm with symbols in case of fingerprint collisions
@@ -527,45 +528,45 @@ static inline int mp_pn_strand1_fp(uint64_t len, const mp_id_t *str, const uint6
 	return 0;
 }
 
-static void mp_pn_phrase1_ins_fp(mp_pn_buf_t *pd, uint64_t len, const uint64_t *fp_f, const uint64_t *fp_r, mp_lvlb_t *l1, int32_t strand, mp_id_t id1)
+static void mp_pn_phrase1_ins_fp(mp_pn_buf_t *pd, uint64_t len, const mp_fp_t *fp_f, const mp_fp_t *fp_r, mp_lvlb_t *l1, int32_t strand, mp_id_t id1)
 { // create new ID and fingerprint at level k+1
 	uint64_t t, n10 = l1->h0? l1->h0->count : 0;
-	const uint64_t *src;
+	const mp_fp_t *src;
 	if (strand >= 0) {
 		src = fp_f;
 	} else {
 		uint64_t i;
-		kom_grow(uint64_t, pd->buf, len - 1, pd->m_buf);
+		kom_grow(mp_fp_t, pd->buf, len - 1, pd->m_buf);
 		for (i = 0; i < len; ++i)
 			pd->buf[i] = fp_r[len - 1 - i];
 		src = pd->buf;
 	}
-	kom_grow(uint64_t, l1->f1, (id1 - n10) * 2 + 1, l1->m_f1);
+	kom_grow(mp_fp_t, l1->f1, (id1 - n10) * 2 + 1, l1->m_f1);
 	t = (id1 - n10) << 1;
-	l1->f1[t] = XXH3_64bits(src, len * 8);
+	l1->f1[t] = (mp_fp_t)XXH3_64bits(src, len * sizeof(mp_fp_t));
 	if (strand != 0) { // if not palindrome
-		uint64_t x = mp_pn_hash64(l1->f1[t]);
+		mp_fp_t x = mp_pn_hash_fp(l1->f1[t]);
 		l1->f1[t^1] = x + (x == l1->f1[t]); // make sure forward and revcomp get different fingerprints
 	} else l1->f1[t^1] = l1->f1[t]; // if palindrome, both strands get the same fingerprint
 }
 
-static void mp_pn_grow_fp_slow(uint64_t **fp_f, uint64_t **fp_r, uint64_t *m_fp, uint64_t k, const uint64_t *fp_f_s, const uint64_t *fp_r_s)
+static void mp_pn_grow_fp_slow(mp_fp_t **fp_f, mp_fp_t **fp_r, uint64_t *m_fp, uint64_t k, const mp_fp_t *fp_f_s, const mp_fp_t *fp_r_s)
 {
 	uint64_t old_m = *m_fp, new_m = k + 1;
 	new_m += (new_m >> 1) + 16;
 	if (*fp_f == fp_f_s) {
-		*fp_f = kom_malloc(uint64_t, new_m);
-		*fp_r = kom_malloc(uint64_t, new_m);
-		memcpy(*fp_f, fp_f_s, old_m * sizeof(uint64_t));
-		memcpy(*fp_r, fp_r_s, old_m * sizeof(uint64_t));
+		*fp_f = kom_malloc(mp_fp_t, new_m);
+		*fp_r = kom_malloc(mp_fp_t, new_m);
+		memcpy(*fp_f, fp_f_s, old_m * sizeof(mp_fp_t));
+		memcpy(*fp_r, fp_r_s, old_m * sizeof(mp_fp_t));
 	} else {
-		*fp_f = kom_realloc(uint64_t, *fp_f, new_m);
-		*fp_r = kom_realloc(uint64_t, *fp_r, new_m);
+		*fp_f = kom_realloc(mp_fp_t, *fp_f, new_m);
+		*fp_r = kom_realloc(mp_fp_t, *fp_r, new_m);
 	}
 	*m_fp = new_m;
 }
 
-static inline void mp_pn_grow_fp(uint64_t **fp_f, uint64_t **fp_r, uint64_t *m_fp, uint64_t k, const uint64_t *fp_f_s, const uint64_t *fp_r_s)
+static inline void mp_pn_grow_fp(mp_fp_t **fp_f, mp_fp_t **fp_r, uint64_t *m_fp, uint64_t k, const mp_fp_t *fp_f_s, const mp_fp_t *fp_r_s)
 {
 	if (__builtin_expect(k >= *m_fp, 0))
 		mp_pn_grow_fp_slow(fp_f, fp_r, m_fp, k, fp_f_s, fp_r_s);
@@ -574,7 +575,7 @@ static inline void mp_pn_grow_fp(uint64_t **fp_f, uint64_t **fp_r, uint64_t *m_f
 // Take n phrases through each stage together, such that a prefetch has time to arrive before its data are used.
 // New IDs are assigned in one loop in phrase order, so the result is identical to calling mp_pn_phrase1() n times.
 static void mp_pn_phrase1_batch(mp_pn_buf_t *pd, mp_lvlb_t *l1, int32_t n, mp_pn_batch1_t *b, uint64_t batch_st,
-                                const uint64_t *fp_f, const uint64_t *fp_r, mp_id_t **rc, uint64_t *m_rc, const mp_id_t *rc_s)
+                                const mp_fp_t *fp_f, const mp_fp_t *fp_r, mp_id_t **rc, uint64_t *m_rc, const mp_id_t *rc_s)
 {
 	int32_t j, n_miss = 0, n_ins = 0;
 	uint64_t i, tot = b[n - 1].en - b[0].st;
@@ -591,8 +592,8 @@ static void mp_pn_phrase1_batch(mp_pn_buf_t *pd, mp_lvlb_t *l1, int32_t n, mp_pn
 	for (j = 0, tot = 0; j < n; ++j) { // strand, hash and the first prefetch using cached fingerprints
 		mp_pn_batch1_t *q = &b[j];
 		uint64_t st = q->st, len = q->en - st;
-		const uint64_t *f_st = &fp_f[st - batch_st];
-		const uint64_t *r_st = &fp_r[st - batch_st];
+		const mp_fp_t *f_st = &fp_f[st - batch_st];
+		const mp_fp_t *r_st = &fp_r[st - batch_st];
 		q->strand = mp_pn_strand1_fp(len, &pd->str[st], f_st, r_st);
 		if (q->strand < 0) { // keep the revcomp in rc[]; pd->buf is shared by all phrases and can't hold it
 			mp_id_t *c = &(*rc)[tot];
@@ -678,17 +679,18 @@ int64_t mp_pn_parse1_batch(mp_pn_buf_t *pd, const mp_lvlb_t *l0, mp_lvlb_t *l1)
 	int64_t l_str0 = pd->l_str;
 	int32_t n = 0;
 	const uint64_t n0 = l0->h0? l0->h0->count : 0;
-	const uint64_t * const f0 = l0->f0;
-	const uint64_t * const f1 = l0->f1;
+	const mp_fp_t * const f0 = l0->f0;
+	const mp_fp_t * const f1 = l0->f1;
 	mp_id_t rc_s[MP_PN_STACK_BUF], *rc = rc_s;
-	uint64_t fp_f_s[MP_PN_STACK_BUF], fp_r_s[MP_PN_STACK_BUF];
-	uint64_t *fp_f = fp_f_s, *fp_r = fp_r_s;
+	mp_fp_t fp_f_s[MP_PN_STACK_BUF], fp_r_s[MP_PN_STACK_BUF];
+	mp_fp_t *fp_f = fp_f_s, *fp_r = fp_r_s;
 	mp_pn_batch1_t b[MP_PN_BATCH_SIZE];
 
 	pd->l_str = 0;
 	if (l1->h1 == 0) l1->h1 = htb_init(2, 20);
 	if (l_str0 >= 4) {
-		uint64_t h[3], ffa, fra, ffb, frb;
+		uint64_t h[3];
+		mp_fp_t ffa, fra, ffb, frb;
 		uint64_t pre_end = (uint64_t)l_str0 < MP_PN_PREFETCH_DIST? (uint64_t)l_str0 : MP_PN_PREFETCH_DIST;
 		uint64_t loop_end = (uint64_t)l_str0 > MP_PN_PREFETCH_DIST + 3? (uint64_t)l_str0 - MP_PN_PREFETCH_DIST : 3;
 		for (i = 0; i < pre_end; ++i)
@@ -758,7 +760,7 @@ int64_t mp_pn_parse1_batch(mp_pn_buf_t *pd, const mp_lvlb_t *l0, mp_lvlb_t *l1)
 uint64_t mp_pn_parse(int32_t n_lvl, mp_lvlb_t *lvl, uint64_t len, const uint8_t *str)
 {
 	mp_pn_buf_t pd;
-	uint64_t f0[5];
+	mp_fp_t f0[5];
 	int32_t i = 1;
 	mp_id_t id_last;
 	if (len < 1) return (uint64_t)-1;

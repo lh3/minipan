@@ -250,7 +250,7 @@ static void mp_mergeb_lvl_batch(const htb_uint8_p *a, uint64_t k0, int32_t nb, u
 					q->id_dst = id_loc + n10;
 					if (absent) {
 						uint64_t ks = (k0 + j) << 1, kd = (uint64_t)id_loc << 1;
-						kom_grow(uint64_t, ld->f1, kd + 1, ld->m_f1);
+						kom_grow(mp_fp_t, ld->f1, kd + 1, ld->m_f1);
 						ld->f1[kd]     = ls->f1[ks];
 						ld->f1[kd | 1] = ls->f1[ks | 1];
 					}
@@ -267,7 +267,7 @@ static void mp_mergeb_lvl_batch(const htb_uint8_p *a, uint64_t k0, int32_t nb, u
 				q->id_dst = id_loc + n10;
 				if (absent) {
 					uint64_t ks = (k0 + j) << 1, kd = (uint64_t)id_loc << 1;
-					kom_grow(uint64_t, ld->f1, kd + 1, ld->m_f1);
+					kom_grow(mp_fp_t, ld->f1, kd + 1, ld->m_f1);
 					ld->f1[kd]     = ls->f1[ks];
 					ld->f1[kd | 1] = ls->f1[ks | 1];
 				}
