@@ -10,15 +10,17 @@ int main_build0(int argc, char *argv[]);
 int main_extract(int argc, char *argv[]);
 int main_merge(int argc, char *argv[]);
 int main_norm(int argc, char *argv[]);
+int main_stat(int argc, char *argv[]);
 
 static int usage(FILE *fp, int is_long)
 {
 	fprintf(fp, "Usage: minipan <command> <arguments>\n");
 	fprintf(fp, "Commands:\n");
-	fprintf(fp, "  build      build archive (not implemented)\n");
+	fprintf(fp, "  build      build archive\n");
 	fprintf(fp, "  merge      merge archives\n");
 	fprintf(fp, "  norm       normalize an archive\n");
 	fprintf(fp, "  extract    extract a subsequence\n");
+	fprintf(fp, "  stat       print archive statistics\n");
 	fprintf(fp, "  version    print the version number\n");
 	return fp == stdout? 0 : 1;
 }
@@ -32,6 +34,7 @@ int main(int argc, char *argv[])
 	else if (strcmp(argv[1], "extract") == 0 || strcmp(argv[1], "e") == 0) ret = main_extract(argc-1, argv+1);
 	else if (strcmp(argv[1], "merge") == 0 || strcmp(argv[1], "m") == 0) ret = main_merge(argc-1, argv+1);
 	else if (strcmp(argv[1], "norm") == 0 || strcmp(argv[1], "n") == 0) ret = main_norm(argc-1, argv+1);
+	else if (strcmp(argv[1], "stat") == 0 || strcmp(argv[1], "s") == 0) ret = main_stat(argc-1, argv+1);
 	else if (strcmp(argv[1], "version") == 0) {
 		printf("%s\n", MP_VERSION);
 		return 0;
@@ -146,6 +149,62 @@ int main_norm(int argc, char *argv[])
 	mp_norm(d);
 	mp_raw_infer_len(d);
 	if (fn_out) mp_raw_write(fn_out, d);
+	mp_raw_destroy(d);
+	return 0;
+}
+
+int main_stat(int argc, char *argv[])
+{
+	ketopt_t o = KETOPT_INIT;
+	int c;
+	int32_t i, l;
+	mp_raw_t *d;
+	while ((c = ketopt(&o, argc, argv, 1, "", 0)) >= 0) {
+	}
+	if (argc - o.ind < 1) {
+		fprintf(stderr, "Usage: minipan %s <idx.mpr>\n", argv[0]);
+		return 1;
+	}
+	d = mp_raw_read(argv[o.ind]);
+	if (d == 0) {
+		fprintf(stderr, "[E::%s] failed to open MPR file '%s'\n", __func__, argv[o.ind]);
+		return 1;
+	}
+	printf("CC\tNS\tnStrings\n");
+	printf("CC\tNL\tnLevels\n");
+	printf("CC\tLV\tlevel\tnPhrase\tminPhraseSym\tavgPhraseSym\tmaxPhraseSym\tminPhraseLen\tavgPhraseLen\tmaxPhraseLen\n");
+	printf("CC\tSN\tstrLabel\tstrLen\n");
+	printf("NS\t%d\n", d->n_str);
+	printf("NL\t%d\n", d->n_lvl);
+	for (l = 1; l < d->n_lvl; ++l) {
+		const mp_lvlr_t *lvl = &d->lvl[l];
+		uint64_t j, n_phrase = lvl->off.sz > 0? lvl->off.sz - 1 : 0;
+		if (n_phrase == 0) {
+			printf("LV\t%d\t0\t0\t0.00\t0\t0\t0.00\t0\n", l);
+			continue;
+		}
+		uint64_t off0 = bpa_get(&lvl->off, 0);
+		uint64_t min_sym = UINT64_MAX, max_sym = 0, sum_sym = 0;
+		uint64_t min_len = UINT64_MAX, max_len = 0, sum_len = 0;
+		for (j = 0; j < n_phrase; ++j) {
+			uint64_t off1 = bpa_get(&lvl->off, j + 1);
+			uint64_t sym = off1 - off0;
+			uint64_t len = bpa_get(&lvl->len, j);
+			if (sym < min_sym) min_sym = sym;
+			if (sym > max_sym) max_sym = sym;
+			sum_sym += sym;
+			if (len < min_len) min_len = len;
+			if (len > max_len) max_len = len;
+			sum_len += len;
+			off0 = off1;
+		}
+		printf("LV\t%d\t%llu\t%llu\t%.2f\t%llu\t%llu\t%.2f\t%llu\n", l,
+			(unsigned long long)n_phrase,
+			(unsigned long long)min_sym, (double)sum_sym / n_phrase, (unsigned long long)max_sym,
+			(unsigned long long)min_len, (double)sum_len / n_phrase, (unsigned long long)max_len);
+	}
+	for (i = 0; i < d->n_str; ++i)
+		printf("SN\t%s\t%lld\n", d->head[i].label, (long long)mp_raw_len(d, i));
 	mp_raw_destroy(d);
 	return 0;
 }
