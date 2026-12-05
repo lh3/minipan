@@ -229,9 +229,8 @@ int64_t mp_pn_parse1(mp_pn_buf_t *pd, const mp_lvlb_t *l0, mp_lvlb_t *l1)
 		h[1] = mp_pn_gap_hash1(l0, pd->str[0], pd->str[1]);
 		h[2] = mp_pn_gap_hash1(l0, pd->str[1], pd->str[2]);
 		for (i = 3; i < l_str0; ++i) {
-			if (i + MP_PN_PREFETCH_DIST < l_str0) {
-				__builtin_prefetch(mp_pn_fptr(l0, pd->str[i + MP_PN_PREFETCH_DIST]));
-			}
+			if (i + MP_PN_PREFETCH_DIST < l_str0)
+				__builtin_prefetch(mp_pn_fptr(l0, pd->str[i + MP_PN_PREFETCH_DIST] & ~(mp_id_t)1));
 			h[0] = h[1], h[1] = h[2];
 			h[2] = mp_pn_gap_hash1(l0, pd->str[i-1], pd->str[i]);
 			if (h[1] < h[0] && h[1] < h[2]) { // cut at offset i
@@ -290,7 +289,7 @@ int64_t mp_pn_parse1_batch(mp_pn_buf_t *pd, const mp_lvlb_t *l0, mp_lvlb_t *l1)
 		h[2] = mp_pn_gap_hash1(l0, pd->str[1], pd->str[2]);
 		for (i = 3; i < l_str0; ++i) {
 			if (i + MP_PN_PREFETCH_DIST < l_str0)
-				__builtin_prefetch(mp_pn_fptr(l0, pd->str[i + MP_PN_PREFETCH_DIST]));
+				__builtin_prefetch(mp_pn_fptr(l0, pd->str[i + MP_PN_PREFETCH_DIST] & ~(mp_id_t)1));
 			h[0] = h[1], h[1] = h[2];
 			h[2] = mp_pn_gap_hash1(l0, pd->str[i-1], pd->str[i]);
 			if (h[1] < h[0] && h[1] < h[2]) { // cut at offset i
@@ -386,7 +385,7 @@ uint64_t mp_pn_parse(int32_t n_lvl, mp_lvlb_t *lvl, uint64_t len, const uint8_t 
 	mp_pn_parse0(&pd, len, str, f0, &lvl[1]);
 	if (pd.l_str > 1) {
 		for (i = 2; i < n_lvl; ++i) {
-			mp_pn_parse1_batch(&pd, &lvl[i-1], &lvl[i]);
+			mp_pn_parse1(&pd, &lvl[i-1], &lvl[i]);
 			if (pd.l_str == 1) break;
 		}
 	}
