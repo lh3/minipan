@@ -114,14 +114,13 @@ static void *worker_pipeline(void *shared, int step, void *in)
 mp_raw_t *mp_build_file(const mp_bopt_t *opt, mp_build_t *b0, const char *fn)
 {
 	mp_raw_t *d;
-	int32_t i, pl_thread;
+	int32_t i;
 	pipeline_t pl;
 
 	memset(&pl, 0, sizeof(pl));
 	pl.opt = opt;
 	pl.fp = strcmp(fn, "-") == 0? gzdopen(0, "rb") : gzopen(fn, "rb");
 	if (pl.fp == 0) return 0;
-	pl_thread = opt->n_thread == 1? 1 : 2;
 	pl.b0 = b0;
 	pl.ks = kseq_init(pl.fp);
 
@@ -145,7 +144,7 @@ mp_raw_t *mp_build_file(const mp_bopt_t *opt, mp_build_t *b0, const char *fn)
 			mp_strmap_put(pl.h, pl.label[pl.n_label], pl.n_label, &absent);
 			++pl.n_label;
 		}
-		kt_pipeline(pl_thread, worker_pipeline, &pl, 2);
+		kt_pipeline(2, worker_pipeline, &pl, 2);
 		mp_strmap_destroy(pl.h);
 		d = mp_raw_from_build(pl.b0, pl.label);
 		for (i = 0; i < pl.n_label; ++i) free(pl.label[i]);

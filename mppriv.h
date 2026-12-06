@@ -34,7 +34,7 @@ typedef struct {
 } mp_strhead_t;
 
 struct mp_raw_s {
-	int32_t n_str, n_lvl;
+	uint32_t n_str, n_lvl;
 	int64_t l_labels;
 	mp_alphabet_t at;
 	mp_strhead_t *head;
@@ -44,7 +44,7 @@ struct mp_raw_s {
 };
 
 struct mp_build_s {
-	int32_t n_str, m_str, n_lvl;
+	uint32_t n_str, m_str, n_lvl;
 	mp_alphabet_t at;
 	mp_strhead_t *head;
 	mp_lvlb_t lvl[MP_LVL_MAX];
