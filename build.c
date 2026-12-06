@@ -96,6 +96,14 @@ static void *worker_pipeline(void *shared, int step, void *in)
 		kt_for(opt->n_thread, worker_for_build, in, s->n_str);
 		for (i = 0; i < opt->n_thread; ++i)
 			mp_build_mergeb_batch(p->b0, s->b[i], n0);
+		if (kom_verbose >= 3) {
+			int64_t len = 0, n_phrase = 0;
+			for (i = 0; i < s->n_str; ++i) len += s->str[i].l_str;
+			for (i = 1; i < p->b0->n_lvl; ++i)
+				n_phrase += p->b0->lvl[i].h1->count;
+			fprintf(stderr, "[M::%s::%.3f*%.2f] inserted %ld bp in %d strings; %ld phrases in %d levels\n", __func__,
+					kom_realtime(), kom_percent_cpu(), (long)len, s->n_str, (long)n_phrase, p->b0->n_lvl);
+		}
 		for (i = 0; i < s->n_str; ++i)
 			free(s->str[i].str);
 		free(s->b); free(s->str); free(s);
