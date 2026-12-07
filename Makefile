@@ -7,8 +7,9 @@ LOBJS=		kommon.o kthread.o bytesmap.o option.o parse.o parse-nt.o rawgram.o form
 			merge.o norm.o build.o
 AOBJS=		buildcli.o
 MALLOC_O=	mimalloc.o
+ZLIB=		-lz
 PROG=		minipan
-LIBS=		-lpthread -lz -lm
+LIBS=		-lpthread -lm
 
 ifneq ($(asan),)
 	override CFLAGS+=-fsanitize=address
@@ -18,6 +19,10 @@ endif
 
 ifeq ($(mimalloc),0)
 	MALLOC_O=
+endif
+
+ifneq ($(zlib),)
+	override ZLIB=$(zlib)
 endif
 
 .SUFFIXES:.c .o
@@ -35,7 +40,7 @@ libminipan.a:$(LOBJS)
 		$(AR) -csru $@ $(LOBJS)
 
 minipan:libminipan.a $(MALLOC_O) $(AOBJS) main.o
-		$(CC) $(CFLAGS) $(LDFLAGS) $(MALLOC_O) $(AOBJS) main.o -o $@ -L. -lminipan $(LIBS)
+		$(CC) $(CFLAGS) $(LDFLAGS) $(MALLOC_O) $(AOBJS) main.o -o $@ -L. -lminipan $(ZLIB) $(LIBS)
 
 clean:
 		rm -fr *.o a.out $(PROG) *~ *.a *.dSYM
