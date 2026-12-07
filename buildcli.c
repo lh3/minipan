@@ -111,16 +111,15 @@ static void *worker_pipeline(void *shared, int step, void *in)
 	return 0;
 }
 
-mp_raw_t *mp_build_file(const mp_bopt_t *opt, mp_build_t *b0, const char *fn)
+int32_t mp_build_file(const mp_bopt_t *opt, mp_build_t *b0, const char *fn)
 {
-	mp_raw_t *d;
-	int32_t i;
+	int32_t i, ret;
 	pipeline_t pl;
 
 	memset(&pl, 0, sizeof(pl));
 	pl.opt = opt;
 	pl.fp = strcmp(fn, "-") == 0? gzdopen(0, "rb") : gzopen(fn, "rb");
-	if (pl.fp == 0) return 0;
+	if (pl.fp == 0) return -1;
 	pl.b0 = b0;
 	pl.ks = kseq_init(pl.fp);
 
@@ -134,7 +133,6 @@ mp_raw_t *mp_build_file(const mp_bopt_t *opt, mp_build_t *b0, const char *fn)
 			pl.b0->n_lvl = pl.b0->n_lvl > (x&0xff) + 1? pl.b0->n_lvl : (x&0xff) + 1;
 			mp_build_add_label(pl.b0, pl.ks->name.s, x);
 		}
-		d = mp_raw_from_build(pl.b0, 0);
 	} else { // multi-threaded mode
 		pl.h = mp_strmap_init();
 		for (i = 0; i < b0->n_str; ++i) { // strings already in the archive given by -i come first
@@ -146,18 +144,19 @@ mp_raw_t *mp_build_file(const mp_bopt_t *opt, mp_build_t *b0, const char *fn)
 		}
 		kt_pipeline(2, worker_pipeline, &pl, 2);
 		mp_strmap_destroy(pl.h);
-		d = mp_raw_from_build(pl.b0, pl.label);
+		ret = mp_build_reorder_label(pl.b0, pl.n_label, pl.label);
 		for (i = 0; i < pl.n_label; ++i) free(pl.label[i]);
 		free(pl.label);
+		assert(ret >= 0);
 	}
 	kseq_destroy(pl.ks);
 	gzclose(pl.fp);
-	return d;
+	return 0;
 }
 
 int main_build(int argc, char *argv[])
 {
-	int c;
+	int32_t i, c;
 	ketopt_t o = KETOPT_INIT;
 	mp_build_t *b;
 	mp_raw_t *d;
@@ -172,11 +171,15 @@ int main_build(int argc, char *argv[])
 		else if (c == 'K') opt.batch_size = kom_parse_num(o.arg, 0);
 	}
 	if (o.ind == argc) {
-		fprintf(stderr, "Usage: minipan %s [options] <in.fa>\n", argv[0]);
+		fprintf(stderr, "Usage: minipan %s [options] <in.fa> [...]\n", argv[0]);
 		fprintf(stderr, "Options:\n");
 		fprintf(stderr, "  -i FILE      input MPR archive []\n");
-		fprintf(stderr, "  -o FILE      output MPR archive []\n");
+		fprintf(stderr, "  -o FILE      output MPR archive (required)\n");
 		fprintf(stderr, "  -t INT       number of threads [%d]\n", opt.n_thread);
+		return 1;
+	}
+	if (fn_out == 0) {
+		fprintf(stderr, "ERROR: option `-o' is required; use `-o /dev/null' to skip output\n");
 		return 1;
 	}
 
@@ -188,7 +191,14 @@ int main_build(int argc, char *argv[])
 	} else {
 		b = mp_build_init(opt.at);
 	}
-	d = mp_build_file(&opt, b, argv[o.ind]); // b is destroyed here
+	for (i = o.ind; i < argc; ++i) {
+		int32_t ret = mp_build_file(&opt, b, argv[i]);
+		if (ret < 0) {
+			fprintf(stderr, "ERROR: failed to process file \"%s\"\n", argv[i]);
+			return 1;
+		}
+	}
+	d = mp_raw_from_build(b, opt.n_thread > 1? 1 : 0); // b is destroy after the call
 	if (fn_out) mp_raw_write(fn_out, d);
 	return 0;
 }

@@ -69,11 +69,8 @@ uint64_t mp_pn_parse(int32_t n_lvl, mp_lvlb_t *lvl, uint64_t len, const uint8_t 
 void mp_pn_phrase0(mp_pn_buf_t *pd, const uint8_t *str, uint64_t st, uint64_t en, const mp_fp_t *f0, mp_lvlb_t *l1);
 void mp_pn_phrase1(mp_pn_buf_t *pd, const mp_lvlb_t *l0, uint64_t st, uint64_t en, mp_lvlb_t *l1);
 
-// in dynamic.c
-mp_build_t *mp_build_init(mp_alphabet_t at);
-void mp_build_destroy(mp_build_t *b);
-void mp_build_add_label(mp_build_t *b, const char *label, uint64_t head);
-mp_raw_t *mp_raw_from_build(mp_build_t *b, char **label); // b is destroy after the call
+// in rawgram.c
+mp_raw_t *mp_raw_from_build(mp_build_t *b, int32_t norm); // b is destroy after the call
 void mp_raw_infer_len(mp_raw_t *d); // assuming lvl[].off and lvl[].a are set
 int32_t mp_raw_index_label(mp_raw_t *d);
 void mp_raw_destroy(mp_raw_t *d);
@@ -84,6 +81,12 @@ void mp_strmap_destroy(void *h);
 uint32_t mp_strmap_size(void *h);
 int64_t mp_strmap_get(void *h_, const char *s);
 void mp_strmap_put(void *h, const char *s, int64_t v, int *absent);
+
+// in build.c
+mp_build_t *mp_build_init(mp_alphabet_t at);
+void mp_build_destroy(mp_build_t *b);
+void mp_build_add_label(mp_build_t *b, const char *label, uint64_t head);
+int32_t mp_build_reorder_label(mp_build_t *b, int32_t n_label, char **label);
 
 // in merge.c
 mp_build_t *mp_build_from_raw(const mp_raw_t *d);

@@ -29,43 +29,6 @@ void mp_strmap_put(void *h_, const char *s, int64_t v, int *absent)
 	kh_val(h, k) = v;
 }
 
-/************************
- * Grammar construction *
- ************************/
-
-mp_build_t *mp_build_init(mp_alphabet_t at)
-{
-	mp_build_t *b;
-	b = kom_calloc(mp_build_t, 1);
-	b->at = at;
-	b->labels = htb_chunk_init(18);
-	return b;
-}
-
-void mp_build_destroy(mp_build_t *b)
-{
-	int32_t i;
-	htb_chunk_destroy(b->labels);
-	free(b->head);
-	for (i = 0; i < b->n_lvl; ++i) {
-		mp_lvlb_t *l = &b->lvl[i];
-		if (l->h1) htb_destroy(l->h1);
-		free(l->f1);
-	}
-}
-
-void mp_build_add_label(mp_build_t *b, const char *label, uint64_t head)
-{
-	int32_t len = strlen(label);
-	uint64_t y = htb_chunk_alloc_offset(b->labels, len + 1);
-	uint8_t *t = htb_chunk_offset2ptr(b->labels, y);
-	mp_strhead_t *p;
-	memcpy(t, label, len + 1);
-	kom_grow(mp_strhead_t, b->head, b->n_str, b->m_str);
-	p = &b->head[b->n_str++];
-	p->head = head, p->label = (char*)t;
-}
-
 /********************
  * build => dynamic *
  ********************/
@@ -114,7 +77,7 @@ static void mp_raw_b2d1(const mp_lvlb_t *b, mp_lvlr_t *d, int is0, uint64_t n_id
 	free(a);
 }
 
-mp_raw_t *mp_raw_from_build(mp_build_t *b, char **label) // b is destroy after the call
+mp_raw_t *mp_raw_from_build(mp_build_t *b, int32_t norm) // b is destroy after the call
 {
 	mp_raw_t *d;
 	uint64_t l_labels, n_id_prev;
@@ -151,10 +114,7 @@ mp_raw_t *mp_raw_from_build(mp_build_t *b, char **label) // b is destroy after t
 	}
 	d->n_lvl = i;
 	free(b);
-	if (label != 0) {
-		mp_raw_reorder_label(d, label);
-		mp_norm(d);
-	}
+	if (norm) mp_norm(d);
 	mp_raw_infer_len(d);
 	n_dup = mp_raw_index_label(d);
 	if (kom_verbose >= 2 && n_dup != 0)
