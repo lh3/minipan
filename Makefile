@@ -3,11 +3,12 @@ CFLAGS=		-std=c99 -g -Wall -O3
 CPPFLAGS=
 LDFLAGS=
 INCLUDES=
-LOBJS=		kommon.o kthread.o bytesmap.o option.o parse.o parse-nt.o rawgram.o format.o misc.o \
+LOBJS=		kommon.o kthread.o bytesmap.o option.o parse.o parse-nt.o rawgram.o format.o zgram.o misc.o \
 			merge.o norm.o build.o
 AOBJS=		buildcli.o
 MALLOC_O=	mimalloc.o
 ZLIB=		-lz
+ZSTD=		-lzstd
 PROG=		minipan
 LIBS=		-lpthread -lm
 
@@ -25,6 +26,11 @@ ifneq ($(zlib),)
 	override ZLIB=$(zlib)
 endif
 
+ifneq ($(zstd),)
+	override INCLUDES+=-I$(zstd)/lib
+	override ZSTD=$(zstd)/lib/libzstd.a
+endif
+
 .SUFFIXES:.c .o
 .PHONY:all clean depend
 
@@ -40,7 +46,7 @@ libminipan.a:$(LOBJS)
 		$(AR) -csru $@ $(LOBJS)
 
 minipan:libminipan.a $(MALLOC_O) $(AOBJS) main.o
-		$(CC) $(CFLAGS) $(LDFLAGS) $(MALLOC_O) $(AOBJS) main.o -o $@ -L. -lminipan $(ZLIB) $(LIBS)
+		$(CC) $(CFLAGS) $(LDFLAGS) $(MALLOC_O) $(AOBJS) main.o -o $@ -L. -lminipan $(ZLIB) $(ZSTD) $(LIBS)
 
 clean:
 		rm -fr *.o a.out $(PROG) *~ *.a *.dSYM
@@ -50,18 +56,19 @@ depend:
 
 # DO NOT DELETE
 
-build.o: mppriv.h minipan.h bytesmap.h bpa.h kommon.h
-buildcli.o: mppriv.h minipan.h bytesmap.h bpa.h kommon.h ketopt.h kthread.h
+build.o: mppriv.h minipan.h zgram.h bytesmap.h bpa.h kommon.h
+buildcli.o: mppriv.h minipan.h zgram.h bytesmap.h bpa.h kommon.h ketopt.h kthread.h
 buildcli.o: kseq.h
 bytesmap.o: bytesmap.h kommon.h
-format.o: mppriv.h minipan.h bytesmap.h bpa.h kommon.h
+format.o: mppriv.h minipan.h zgram.h bytesmap.h bpa.h kommon.h
 kommon.o: kommon.h
 kthread.o: kthread.h
-main.o: mppriv.h minipan.h bytesmap.h bpa.h kommon.h ketopt.h
-merge.o: mppriv.h minipan.h bytesmap.h bpa.h kommon.h xxh-lite.h
-misc.o: mppriv.h minipan.h bytesmap.h bpa.h kommon.h
-norm.o: mppriv.h minipan.h bytesmap.h bpa.h kommon.h
-option.o: mppriv.h minipan.h bytesmap.h bpa.h
-parse-nt.o: mppriv.h minipan.h bytesmap.h bpa.h kommon.h xxh-lite.h
-parse.o: kommon.h mppriv.h minipan.h bytesmap.h bpa.h xxh-lite.h
-rawgram.o: mppriv.h minipan.h bytesmap.h bpa.h kommon.h khashl.h
+main.o: mppriv.h minipan.h zgram.h bytesmap.h bpa.h kommon.h ketopt.h
+merge.o: mppriv.h minipan.h zgram.h bytesmap.h bpa.h kommon.h xxh-lite.h
+misc.o: mppriv.h minipan.h zgram.h bytesmap.h bpa.h kommon.h
+norm.o: mppriv.h minipan.h zgram.h bytesmap.h bpa.h kommon.h
+option.o: mppriv.h minipan.h zgram.h bytesmap.h bpa.h
+parse-nt.o: mppriv.h minipan.h zgram.h bytesmap.h bpa.h kommon.h xxh-lite.h
+parse.o: kommon.h mppriv.h minipan.h zgram.h bytesmap.h bpa.h xxh-lite.h
+rawgram.o: mppriv.h minipan.h zgram.h bytesmap.h bpa.h kommon.h khashl.h
+zgram.o: mppriv.h minipan.h zgram.h bytesmap.h bpa.h kommon.h kthread.h

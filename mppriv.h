@@ -2,10 +2,9 @@
 #define MPPRIV_H
 
 #include "minipan.h"
+#include "zgram.h"
 #include "bytesmap.h"
 #include "bpa.h"
-
-#define MP_LVL_MAX 64
 
 typedef struct {
 	int64_t m_buf;
@@ -27,11 +26,6 @@ typedef struct {
 	bpa_t a;
 	bpa_t len;
 } mp_lvlr_t;
-
-typedef struct {
-	char *label;
-	uint64_t head;
-} mp_strhead_t;
 
 struct mp_raw_s {
 	uint32_t n_str, n_lvl;
@@ -92,8 +86,12 @@ int32_t mp_build_reorder_label(mp_build_t *b, int32_t n_label, char **label);
 mp_build_t *mp_build_from_raw(const mp_raw_t *d);
 void mp_build_mergeb_batch(mp_build_t *b_dst, mp_build_t *b_src, const uint64_t *n0);
 
+// in zgram.c
+int32_t mp_zgram_index_label(mp_zgram_t *z);
+
 // in misc.c
 int32_t mp_raw_parse_reg(const mp_raw_t *d, const char *s, int64_t *st, int64_t *en, int *rev);
+int32_t mp_zgram_parse_reg(const mp_zgram_t *z, mp_zgram_buf_t *buf, const char *s, int64_t *st, int64_t *en, int *rev);
 
 // auxiliary small functions
 

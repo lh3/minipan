@@ -4,11 +4,18 @@
 #include <stdint.h>
 
 #define MP_VERSION "0.0"
+#define MP_LVL_MAX 64
 
 typedef enum { MP_AT_32=0, MP_AT_NT, MP_AT_AA, MP_AT_ASCII, MP_AT_BYTE } mp_alphabet_t;
+typedef enum { MP_FMT_MPR=1, MP_FMT_MPZ } mp_fmt_t;
 
 typedef uint32_t mp_id_t;
 typedef uint32_t mp_fp_t;
+
+typedef struct {
+	char *label;
+	uint64_t head;
+} mp_strhead_t;
 
 struct mp_build_s;
 typedef struct mp_build_s mp_build_t;
@@ -22,14 +29,20 @@ typedef struct {
 	int64_t batch_size;
 } mp_bopt_t;
 
+typedef struct {
+	int32_t zstd_lvl;
+	int32_t blk_sz;
+} mp_zopt_t;
+
 #ifdef __cplusplus
 extern "C" {
 #endif
 
 // in option.c
 void mp_bopt_init(mp_bopt_t *bo);
+void mp_zopt_init(mp_zopt_t *zo);
 
-// in dynamic.c
+// in rawgram.c
 int32_t mp_raw_label2idx(const mp_raw_t *d, const char *label);
 int64_t mp_raw_len(const mp_raw_t *d, int32_t str_idx);
 int64_t mp_raw_extract_nt(const mp_raw_t *d, int32_t str_idx, int64_t st, int64_t en, int rev, uint8_t *str); // str[] enough to hold en-st
@@ -37,6 +50,8 @@ int64_t mp_raw_extract_nt(const mp_raw_t *d, int32_t str_idx, int64_t st, int64_
 // in format.c
 int32_t mp_raw_write(const char *fn, const mp_raw_t *d);
 mp_raw_t *mp_raw_read(const char *fn);
+void *mp_read_core(const char *fn, mp_fmt_t *fmt);
+mp_raw_t *mp_read(const char *fn);
 
 // in merge.c
 void mp_build_merge(mp_build_t *b, const mp_raw_t *d);
