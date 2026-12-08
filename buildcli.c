@@ -186,7 +186,7 @@ int main_build(int argc, char *argv[])
 	}
 
 	if (fn_in) {
-		d = mp_read(fn_in);
+		d = mp_read(fn_in, opt.n_thread);
 		if (d == 0) {
 			fprintf(stderr, "ERROR: failed to open archive \"%s\"\n", fn_in);
 			return 1;
@@ -206,15 +206,21 @@ int main_build(int argc, char *argv[])
 	}
 	d = mp_raw_from_build(b, opt.n_thread > 1? 1 : 0); // b is destroyed after the call
 	if (fn_out) {
+		int32_t wret;
 		if (is_z) {
 			mp_zopt_t zo;
 			mp_zgram_t *z;
 			mp_zopt_init(&zo);
 			z = mp_zg_from_raw(d, &zo, opt.n_thread);
-			mp_zgram_write(fn_out, z);
+			wret = mp_zgram_write(fn_out, z);
 			mp_zgram_destroy(z);
 		} else {
-			mp_raw_write(fn_out, d);
+			wret = mp_raw_write(fn_out, d);
+		}
+		if (wret < 0) {
+			fprintf(stderr, "[E::%s] failed to write archive '%s'\n", __func__, fn_out);
+			mp_raw_destroy(d);
+			return 1;
 		}
 	}
 	mp_raw_destroy(d);

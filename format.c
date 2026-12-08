@@ -12,7 +12,7 @@
 int32_t mp_raw_write(const char *fn, const mp_raw_t *d)
 {
 	FILE *fp;
-	int32_t i, at;
+	int32_t i, at, ret = 0;
 	uint8_t tab[256], zero[8];
 	uint64_t l_labels8, z = 0;
 	fp = fn && strcmp(fn, "-")? fopen(fn, "wb") : stdout;
@@ -46,8 +46,13 @@ int32_t mp_raw_write(const char *fn, const mp_raw_t *d)
 		fwrite(l->a.a,   8, bpa_n64(y&0xff, y>>8), fp);
 		fwrite(l->len.a, 8, bpa_n64(z&0xff, z>>8), fp);
 	}
-	if (fp != stdout) fclose(fp);
-	return 0;
+	if (ferror(fp)) ret = -1;
+	if (fp == stdout) {
+		if (fflush(fp) != 0) ret = -1;
+	} else {
+		if (fclose(fp) != 0) ret = -1;
+	}
+	return ret;
 }
 
 static mp_raw_t *mp_raw_read_body(FILE *fp)
@@ -141,14 +146,28 @@ static int zg_read_arr(FILE *fp, mp_zarr_t *za)
 	za->enc     = (uint8_t)(hdr[2] & 0xff);
 	za->bit     = (uint8_t)((hdr[2] >> 8) & 0xff);
 	za->data_sz = hdr[3];
-	if (za->n_blk > 0) {
-		if (za->blk_sz < 64 || (za->blk_sz & (za->blk_sz - 1)) != 0) return -1;
-		data_sz8 = (za->data_sz + 7) / 8 * 8;
-		za->blk_off = kom_malloc(uint64_t, za->n_blk + 1);
-		za->data = kom_malloc(uint8_t, za->data_sz > 0? za->data_sz : 1);
-		if (fread(za->blk_off, 8, za->n_blk + 1, fp) != za->n_blk + 1) return -1;
-		if (fread(za->data, 1, za->data_sz, fp) != za->data_sz) return -1;
-		if (data_sz8 > za->data_sz && fread(pad, 1, data_sz8 - za->data_sz, fp) != data_sz8 - za->data_sz) return -1;
+	if (za->enc > MP_ZENC_A_4REG || za->bit > 64) return -1;
+	{
+		uint64_t n_log = za->enc == MP_ZENC_OFF_DVAR? (za->n_elem > 0? za->n_elem - 1 : 0) : za->n_elem;
+		if (za->n_blk == 0) {
+			if (n_log > 0 || za->data_sz > 0) return -1;
+		} else {
+			uint64_t exp_blk;
+			uint32_t j;
+			if (za->blk_sz < 64 || (za->blk_sz & (za->blk_sz - 1)) != 0) return -1;
+			if (n_log == 0 || za->data_sz > UINT64_MAX - 7) return -1;
+			exp_blk = (n_log - 1) / za->blk_sz + 1;
+			if (exp_blk != za->n_blk) return -1;
+			data_sz8 = (za->data_sz + 7) / 8 * 8;
+			za->blk_off = kom_malloc(uint64_t, (size_t)za->n_blk + 1);
+			za->data = kom_malloc(uint8_t, za->data_sz > 0? za->data_sz : 1);
+			if (fread(za->blk_off, 8, (size_t)za->n_blk + 1, fp) != (size_t)za->n_blk + 1) return -1;
+			if (za->blk_off[0] != 0 || za->blk_off[za->n_blk] != za->data_sz) return -1;
+			for (j = 0; j < za->n_blk; ++j)
+				if (za->blk_off[j] > za->blk_off[j + 1]) return -1;
+			if (fread(za->data, 1, za->data_sz, fp) != za->data_sz) return -1;
+			if (data_sz8 > za->data_sz && fread(pad, 1, data_sz8 - za->data_sz, fp) != data_sz8 - za->data_sz) return -1;
+		}
 	}
 	return 0;
 }
@@ -157,7 +176,7 @@ int32_t mp_zgram_write(const char *fn, const mp_zgram_t *z)
 {
 	FILE *fp;
 	uint32_t i;
-	int32_t at;
+	int32_t at, ret = 0;
 	uint8_t tab[256], zero[8];
 	uint64_t l_labels8, zhdr;
 
@@ -185,8 +204,13 @@ int32_t mp_zgram_write(const char *fn, const mp_zgram_t *z)
 		zg_write_arr(fp, &z->lvl[i].a);
 		zg_write_arr(fp, &z->lvl[i].len);
 	}
-	if (fp != stdout) fclose(fp);
-	return 0;
+	if (ferror(fp)) ret = -1;
+	if (fp == stdout) {
+		if (fflush(fp) != 0) ret = -1;
+	} else {
+		if (fclose(fp) != 0) ret = -1;
+	}
+	return ret;
 }
 
 static mp_zgram_t *mp_zgram_read_body(FILE *fp)
@@ -210,8 +234,10 @@ static mp_zgram_t *mp_zgram_read_body(FILE *fp)
 		z->n_lvl = 0;
 		goto fail_zgram;
 	}
+	if (z->l_labels < 0) goto fail_zgram;
 	z->labels = kom_calloc(char, z->l_labels > 0? z->l_labels : 1);
 	if (z->l_labels > 0 && fread(z->labels, 1, z->l_labels, fp) != (size_t)z->l_labels) goto fail_zgram;
+	if (z->l_labels > 0 && z->labels[z->l_labels - 1] != 0) goto fail_zgram;
 	z->head = kom_calloc(mp_strhead_t, z->n_str);
 	for (i = 0, p = z->labels; i < z->n_str; ++i) {
 		if (p >= z->labels + z->l_labels) goto fail_zgram;
@@ -224,6 +250,19 @@ static mp_zgram_t *mp_zgram_read_body(FILE *fp)
 		if (zg_read_arr(fp, &z->lvl[i].off) < 0 ||
 		    zg_read_arr(fp, &z->lvl[i].a)   < 0 ||
 		    zg_read_arr(fp, &z->lvl[i].len) < 0) goto fail_zgram;
+		if (z->lvl[i].off.n_blk > 0 && z->lvl[i].off.enc != MP_ZENC_OFF_DVAR) goto fail_zgram;
+		if (i == 1 && z->lvl[i].a.n_blk > 0 && z->lvl[i].a.enc != MP_ZENC_RAW_U8) goto fail_zgram;
+		if (i > 1 && z->lvl[i].a.n_blk > 0 && z->lvl[i].a.enc != MP_ZENC_A_VAR && z->lvl[i].a.enc != MP_ZENC_A_4REG) goto fail_zgram;
+		if (i > 1 && z->lvl[i].len.n_blk > 0 && z->lvl[i].len.enc != MP_ZENC_LEN_BSHUF) goto fail_zgram;
+		if (i > 1) {
+			uint64_t n_phrase = z->lvl[i].off.n_elem > 0? z->lvl[i].off.n_elem - 1 : 0;
+			if (z->lvl[i].len.n_elem != n_phrase) goto fail_zgram;
+		}
+	}
+	for (i = 0; i < z->n_str; ++i) {
+		uint32_t lvl = (uint32_t)(z->head[i].head & 0xff);
+		uint64_t id = z->head[i].head >> 9;
+		if (lvl < 1 || lvl >= z->n_lvl || id + 1 >= z->lvl[lvl].off.n_elem) goto fail_zgram;
 	}
 	mp_zgram_index_label(z);
 	return z;
@@ -268,14 +307,14 @@ void *mp_read_core(const char *fn, mp_fmt_t *fmt)
 	return ret;
 }
 
-mp_raw_t *mp_read(const char *fn)
+mp_raw_t *mp_read(const char *fn, int32_t n_thread)
 {
 	mp_fmt_t fmt;
 	void *p = mp_read_core(fn, &fmt);
 	if (p == 0) return 0;
 	if (fmt == MP_FMT_MPR) return (mp_raw_t*)p;
 	if (fmt == MP_FMT_MPZ) {
-		mp_raw_t *d = mp_raw_from_zg((mp_zgram_t*)p, 1);
+		mp_raw_t *d = mp_raw_from_zg((mp_zgram_t*)p, n_thread < 1? 1 : n_thread);
 		mp_zgram_destroy((mp_zgram_t*)p);
 		return d;
 	}

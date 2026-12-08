@@ -27,7 +27,7 @@ ifneq ($(zlib),)
 endif
 
 ifneq ($(zstd),)
-	override INCLUDES+=-I$(zstd)/lib
+	override INCLUDES+=-I$(zstd)/include -I$(zstd)/lib
 	override ZSTD=$(zstd)/lib/libzstd.a
 endif
 

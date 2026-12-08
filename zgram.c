@@ -39,21 +39,23 @@ static size_t zg_enc_varint_u64(const uint64_t *src, size_t n, uint8_t *dst)
 	return p;
 }
 
-static size_t zg_dec_varint_u64(const uint8_t *src, size_t n, uint64_t *dst)
+static int zg_dec_varint_u64(const uint8_t *src, size_t src_len, size_t n, uint64_t *dst)
 {
 	size_t i, p = 0;
 	for (i = 0; i < n; ++i) {
 		uint64_t v = 0;
 		unsigned sh = 0;
 		for (;;) {
-			uint8_t b = src[p++];
+			uint8_t b;
+			if (p >= src_len || sh >= 64) return -1;
+			b = src[p++];
 			v |= (uint64_t)(b & 0x7f) << sh;
 			if (!(b & 0x80)) break;
 			sh += 7;
 		}
 		dst[i] = v;
 	}
-	return p;
+	return p == src_len? 0 : -1;
 }
 
 static size_t zg_enc_varint_u32(const uint32_t *src, size_t n, uint8_t *dst)
@@ -70,21 +72,23 @@ static size_t zg_enc_varint_u32(const uint32_t *src, size_t n, uint8_t *dst)
 	return p;
 }
 
-static size_t zg_dec_varint_u32(const uint8_t *src, size_t n, uint32_t *dst)
+static int zg_dec_varint_u32(const uint8_t *src, size_t src_len, size_t n, uint32_t *dst)
 {
 	size_t i, p = 0;
 	for (i = 0; i < n; ++i) {
 		uint32_t v = 0;
 		unsigned sh = 0;
 		for (;;) {
-			uint8_t b = src[p++];
+			uint8_t b;
+			if (p >= src_len || sh >= 32) return -1;
+			b = src[p++];
 			v |= (uint32_t)(b & 0x7f) << sh;
 			if (!(b & 0x80)) break;
 			sh += 7;
 		}
 		dst[i] = v;
 	}
-	return p;
+	return p == src_len? 0 : -1;
 }
 
 static size_t zg_max_uncomp(uint8_t enc, uint32_t blk_sz)
@@ -158,36 +162,45 @@ static size_t zg_encode_block(const bpa_t *src, uint8_t enc, uint64_t es, size_t
 	}
 }
 
-static void zg_decode_block(const mp_zarr_t *za, uint32_t bi, ZSTD_DCtx *dctx,
-                            uint8_t *tmp, size_t tmp_cap, void *out)
+static int zg_decode_block(const mp_zarr_t *za, uint32_t bi, ZSTD_DCtx *dctx,
+                           uint8_t *tmp, size_t tmp_cap, void *out)
 {
-	uint64_t n_log = za->enc == MP_ZENC_OFF_DVAR? za->n_elem - 1 : za->n_elem;
-	uint64_t es = (uint64_t)bi * za->blk_sz;
-	size_t ne = es + za->blk_sz <= n_log? za->blk_sz : (size_t)(n_log - es);
-	const uint8_t *csrc = za->data + za->blk_off[bi];
-	size_t csz = (size_t)(za->blk_off[bi + 1] - za->blk_off[bi]);
-	size_t j, dsz;
+	uint64_t n_log, es;
+	size_t ne, j, dsz, csz;
+	const uint8_t *csrc;
+
+	if (bi >= za->n_blk) return -1;
+	if (za->blk_off[bi] > za->blk_off[bi + 1] || za->blk_off[bi + 1] > za->data_sz) return -1;
+	n_log = za->enc == MP_ZENC_OFF_DVAR? (za->n_elem > 0? za->n_elem - 1 : 0) : za->n_elem;
+	es = (uint64_t)bi * za->blk_sz;
+	if (es >= n_log) return -1;
+	ne = es + za->blk_sz <= n_log? za->blk_sz : (size_t)(n_log - es);
+	csrc = za->data + za->blk_off[bi];
+	csz = (size_t)(za->blk_off[bi + 1] - za->blk_off[bi]);
 
 	if (za->enc == MP_ZENC_RAW_U8) {
 		dsz = ZSTD_decompressDCtx(dctx, out, ne, csrc, csz);
-		assert(!ZSTD_isError(dsz) && dsz == ne);
-		return;
+		if (ZSTD_isError(dsz) || dsz != ne) return -1;
+		return 0;
 	}
 	dsz = ZSTD_decompressDCtx(dctx, tmp, tmp_cap, csrc, csz);
-	assert(!ZSTD_isError(dsz));
+	if (ZSTD_isError(dsz)) return -1;
 
 	if (za->enc == MP_ZENC_OFF_DVAR) {
 		uint64_t *dst = (uint64_t*)out;
 		uint64_t base;
+		if (dsz < 8) return -1;
 		memcpy(&base, tmp, 8);
 		dst[0] = base;
-		zg_dec_varint_u64(tmp + 8, ne, dst + 1);
+		if (zg_dec_varint_u64(tmp + 8, dsz - 8, ne, dst + 1) < 0) return -1;
 		for (j = 0; j < ne; ++j)
 			dst[j + 1] += dst[j];
 	} else if (za->enc == MP_ZENC_LEN_BSHUF) {
 		uint64_t *dst = (uint64_t*)out;
-		int b, nb = tmp[0];
-		assert(nb >= 1 && nb <= 8 && 1 + (size_t)nb * ne == dsz);
+		int b, nb;
+		if (dsz < 1) return -1;
+		nb = tmp[0];
+		if (nb < 1 || nb > 8 || 1 + (size_t)nb * ne != dsz) return -1;
 		memset(dst, 0, ne * sizeof(uint64_t));
 		for (b = 0; b < nb; ++b) {
 			const uint8_t *in = tmp + 1 + (size_t)b * ne;
@@ -196,13 +209,14 @@ static void zg_decode_block(const mp_zarr_t *za, uint32_t bi, ZSTD_DCtx *dctx,
 				dst[j] |= (uint64_t)in[j] << sh;
 		}
 	} else if (za->enc == MP_ZENC_A_VAR) {
-		zg_dec_varint_u32(tmp, ne, (uint32_t*)out);
-	} else { // MP_ZENC_A_4REG
+		if (zg_dec_varint_u32(tmp, dsz, ne, (uint32_t*)out) < 0) return -1;
+	} else if (za->enc == MP_ZENC_A_4REG) {
 		uint32_t *dst = (uint32_t*)out;
 		size_t sb = (ne + 7) >> 3;
 		size_t tb = (ne + 3) >> 2;
 		int32_t reg[4] = { 0, 0, 0, 0 };
-		zg_dec_varint_u32(tmp + sb + tb, ne, dst);
+		if (dsz < sb + tb) return -1;
+		if (zg_dec_varint_u32(tmp + sb + tb, dsz - sb - tb, ne, dst) < 0) return -1;
 		for (j = 0; j < ne; ++j) {
 			uint8_t strand = (tmp[j >> 3] >> (j & 7)) & 1;
 			int sel = (tmp[sb + (j >> 2)] >> ((j & 3) * 2)) & 3;
@@ -210,7 +224,10 @@ static void zg_decode_block(const mp_zarr_t *za, uint32_t bi, ZSTD_DCtx *dctx,
 			reg[sel] = id;
 			dst[j] = ((uint32_t)id << 1) | strand;
 		}
+	} else {
+		return -1;
 	}
+	return 0;
 }
 
 /*******************************
@@ -244,7 +261,7 @@ static void worker_comp_blk(void *data, long bi, int tid)
 	size_t ne = es + a->blk_sz <= n_log? a->blk_sz : (size_t)(n_log - es);
 	size_t usz, csz;
 	usz = zg_encode_block(a->src, a->enc, es, ne, w->enc_buf, w->u64_tmp, w->u32_tmp);
-	csz = ZSTD_compressCCtx(w->cctx, w->cbuf, a->ccap, w->enc_buf, usz, a->zstd_lvl);
+	csz = ZSTD_compress2(w->cctx, w->cbuf, a->ccap, w->enc_buf, usz);
 	assert(!ZSTD_isError(csz));
 	a->c_ptr[bi] = kom_malloc(uint8_t, csz);
 	memcpy(a->c_ptr[bi], w->cbuf, csz);
@@ -278,12 +295,14 @@ static void zg_comp_arr(const bpa_t *src, uint8_t enc, uint32_t blk_sz, int32_t 
 	aux.blk_sz = blk_sz;
 	aux.n_blk = n_blk;
 	aux.zstd_lvl = zstd_lvl;
-	aux.ccap = ZSTD_compressBound(max_u);
+	aux.ccap = ZSTD_compressBound(max_u) + 16;
 	aux.w = kom_calloc(zg_cwrk_t, n_t);
 	aux.c_ptr = kom_calloc(uint8_t*, n_blk);
 	aux.c_len = kom_calloc(size_t, n_blk);
 	for (i = 0; i < n_t; ++i) {
 		aux.w[i].cctx = ZSTD_createCCtx();
+		ZSTD_CCtx_setParameter(aux.w[i].cctx, ZSTD_c_compressionLevel, zstd_lvl);
+		ZSTD_CCtx_setParameter(aux.w[i].cctx, ZSTD_c_checksumFlag, 1);
 		aux.w[i].enc_buf = kom_malloc(uint8_t, max_u);
 		aux.w[i].cbuf = kom_malloc(uint8_t, aux.ccap);
 		if (enc == MP_ZENC_OFF_DVAR || enc == MP_ZENC_LEN_BSHUF)
@@ -317,6 +336,7 @@ typedef struct {
 	ZSTD_DCtx *dctx;
 	uint8_t *tmp;
 	void *out;
+	int err;
 } zg_dwrk_t;
 
 typedef struct {
@@ -335,7 +355,11 @@ static void worker_decomp_blk(void *data, long bi, int tid)
 	uint64_t es = (uint64_t)bi * za->blk_sz;
 	size_t j, ne = es + za->blk_sz <= n_log? za->blk_sz : (size_t)(n_log - es);
 
-	zg_decode_block(za, (uint32_t)bi, w->dctx, w->tmp, a->tmp_cap, w->out);
+	if (w->err) return;
+	if (zg_decode_block(za, (uint32_t)bi, w->dctx, w->tmp, a->tmp_cap, w->out) < 0) {
+		w->err = 1;
+		return;
+	}
 	if (a->dst->b == 0) return;
 	if (za->enc == MP_ZENC_RAW_U8) {
 		const uint8_t *v = (const uint8_t*)w->out;
@@ -349,14 +373,14 @@ static void worker_decomp_blk(void *data, long bi, int tid)
 	}
 }
 
-static void zg_decomp_arr(const mp_zarr_t *za, int32_t n_thread, bpa_t *dst, uint64_t off_last)
+static int zg_decomp_arr(const mp_zarr_t *za, int32_t n_thread, bpa_t *dst, uint64_t off_last)
 {
-	int32_t i, n_t;
+	int32_t i, n_t, err = 0;
 	size_t out_sz;
 	zg_decomp_aux_t aux;
 
 	bpa_init(dst, za->bit, za->n_elem);
-	if (za->n_blk == 0) return;
+	if (za->n_blk == 0) return 0;
 
 	n_t = n_thread > 1 && za->n_blk >= 4? n_thread : 1;
 	memset(&aux, 0, sizeof(aux));
@@ -374,14 +398,16 @@ static void zg_decomp_arr(const mp_zarr_t *za, int32_t n_thread, bpa_t *dst, uin
 		aux.w[i].out = malloc(out_sz);
 	}
 	kt_for(n_t, worker_decomp_blk, &aux, (long)za->n_blk);
-	if (za->enc == MP_ZENC_OFF_DVAR && dst->b > 0)
-		bpa_set0(dst, za->n_elem - 1, off_last);
-
 	for (i = 0; i < n_t; ++i) {
+		err |= aux.w[i].err;
 		ZSTD_freeDCtx(aux.w[i].dctx);
 		free(aux.w[i].tmp); free(aux.w[i].out);
 	}
 	free(aux.w);
+	if (err) return -1;
+	if (za->enc == MP_ZENC_OFF_DVAR && dst->b > 0)
+		bpa_set0(dst, za->n_elem - 1, off_last);
+	return 0;
 }
 
 /****************************
@@ -499,10 +525,16 @@ mp_raw_t *mp_raw_from_zg(const mp_zgram_t *z, int32_t n_thread)
 		p += strlen(p) + 1;
 	}
 	for (i = 1; i < z->n_lvl; ++i) {
-		zg_decomp_arr(&z->lvl[i].off, n_thread, &d->lvl[i].off, z->lvl[i].a.n_elem);
-		zg_decomp_arr(&z->lvl[i].a,   n_thread, &d->lvl[i].a,   0);
+		if (zg_decomp_arr(&z->lvl[i].off, n_thread, &d->lvl[i].off, z->lvl[i].a.n_elem) < 0 ||
+		    zg_decomp_arr(&z->lvl[i].a,   n_thread, &d->lvl[i].a,   0) < 0) {
+			mp_raw_destroy(d);
+			return 0;
+		}
 		if (i == 1) zg_infer_len0(&d->lvl[1]);
-		else zg_decomp_arr(&z->lvl[i].len, n_thread, &d->lvl[i].len, 0);
+		else if (zg_decomp_arr(&z->lvl[i].len, n_thread, &d->lvl[i].len, 0) < 0) {
+			mp_raw_destroy(d);
+			return 0;
+		}
 	}
 	mp_raw_index_label(d);
 	return d;
@@ -512,92 +544,91 @@ mp_raw_t *mp_raw_from_zg(const mp_zgram_t *z, int32_t n_thread)
  * Lazy block cache & extract  *
  *******************************/
 
-#define MP_ZBUF_MAX_MEM (256ULL << 20) // 256 MB cache budget
+#define MP_ZBUF_MIN_MEM (1ULL << 30)  // 1 GB default floor
+#define MP_ZBUF_MAX_MEM (16ULL << 30) // 16 GB default cap
 
 typedef struct {
 	uint32_t n_blk;
-	void **blk;
+	int32_t *idx; // [n_blk] index into mp_zgram_buf_t::ent, or -1 if uncached
 } mp_zbarr_t;
 
 typedef struct {
+	int32_t prev, next; // doubly-linked LRU list (-1 = none)
 	uint32_t bi;
 	uint8_t lvl, kind;
-	size_t sz;
+	size_t cap;
 	void *val;
 } mp_zbent_t;
 
 struct mp_zgram_buf_s {
-	const mp_zgram_t *owner;
+	const mp_zgram_t *z;
 	ZSTD_DCtx *dctx;
 	size_t m_tmp;
 	uint8_t *tmp;
 	mp_zbarr_t arr[MP_LVL_MAX][3]; // [lvl][0=off, 1=a, 2=len]
 	size_t cur_mem, max_mem;
-	size_t head, n_ent, m_ring;
-	mp_zbent_t *ring;
+	int32_t lru_head, lru_tail;    // MRU at head, LRU at tail
+	int32_t free_head;             // freelist of evicted slots in ent[]
+	int32_t n_ent, m_ent;
+	mp_zbent_t *ent;
 };
 
-static void zg_buf_reset(mp_zgram_buf_t *buf)
+static size_t zg_buf_default_mem(const mp_zgram_t *z)
 {
-	int l, k;
-	size_t i;
-	for (i = 0; i < buf->n_ent; ++i)
-		free(buf->ring[(buf->head + i) % buf->m_ring].val);
-	buf->head = buf->n_ent = 0;
-	buf->cur_mem = 0;
-	for (l = 0; l < MP_LVL_MAX; ++l) {
-		for (k = 0; k < 3; ++k) {
-			free(buf->arr[l][k].blk);
-			buf->arr[l][k].blk = 0;
-			buf->arr[l][k].n_blk = 0;
-		}
+	uint64_t comp_sz = 0;
+	uint32_t l;
+	if (z) {
+		for (l = 1; l < z->n_lvl; ++l)
+			comp_sz += z->lvl[l].off.data_sz + z->lvl[l].a.data_sz + z->lvl[l].len.data_sz;
 	}
+	if (comp_sz >= MP_ZBUF_MAX_MEM / 2) return (size_t)MP_ZBUF_MAX_MEM;
+	if (comp_sz * 2 <= MP_ZBUF_MIN_MEM) return (size_t)MP_ZBUF_MIN_MEM;
+	return (size_t)(comp_sz * 2);
 }
 
-mp_zgram_buf_t *mp_zgram_buf_init(void)
+mp_zgram_buf_t *mp_zgram_buf_init(const mp_zgram_t *z, size_t max_mem)
 {
 	mp_zgram_buf_t *buf = kom_calloc(mp_zgram_buf_t, 1);
+	buf->z = z;
 	buf->dctx = ZSTD_createDCtx();
-	buf->max_mem = MP_ZBUF_MAX_MEM;
+	buf->max_mem = max_mem > 0? max_mem : zg_buf_default_mem(z);
+	buf->lru_head = buf->lru_tail = buf->free_head = -1;
 	return buf;
 }
 
 void mp_zgram_buf_destroy(mp_zgram_buf_t *buf)
 {
+	int32_t i, l, k;
 	if (buf == 0) return;
-	zg_buf_reset(buf);
+	for (i = 0; i < buf->n_ent; ++i)
+		free(buf->ent[i].val);
+	for (l = 0; l < MP_LVL_MAX; ++l)
+		for (k = 0; k < 3; ++k)
+			free(buf->arr[l][k].idx);
 	ZSTD_freeDCtx(buf->dctx);
 	free(buf->tmp);
-	free(buf->ring);
+	free(buf->ent);
 	free(buf);
 }
 
-static void zg_buf_push(mp_zgram_buf_t *buf, int32_t lvl, int32_t kind, uint32_t bi, size_t sz, void *val)
+static inline void zg_lru_unlink(mp_zgram_buf_t *buf, int32_t e)
 {
-	size_t tail;
-	if (buf->n_ent == buf->m_ring) {
-		size_t new_m = buf->m_ring? buf->m_ring << 1 : 256;
-		mp_zbent_t *nr = kom_malloc(mp_zbent_t, new_m);
-		if (buf->n_ent > 0) {
-			size_t first = buf->m_ring - buf->head;
-			if (first > buf->n_ent) first = buf->n_ent;
-			memcpy(nr, &buf->ring[buf->head], first * sizeof(mp_zbent_t));
-			if (buf->n_ent > first)
-				memcpy(&nr[first], buf->ring, (buf->n_ent - first) * sizeof(mp_zbent_t));
-		}
-		free(buf->ring);
-		buf->ring = nr;
-		buf->m_ring = new_m;
-		buf->head = 0;
-	}
-	tail = (buf->head + buf->n_ent) % buf->m_ring;
-	buf->ring[tail].bi = bi;
-	buf->ring[tail].lvl = (uint8_t)lvl;
-	buf->ring[tail].kind = (uint8_t)kind;
-	buf->ring[tail].sz = sz;
-	buf->ring[tail].val = val;
-	++buf->n_ent;
-	buf->cur_mem += sz;
+	mp_zbent_t *p = &buf->ent[e];
+	if (p->prev >= 0) buf->ent[p->prev].next = p->next;
+	else buf->lru_head = p->next;
+	if (p->next >= 0) buf->ent[p->next].prev = p->prev;
+	else buf->lru_tail = p->prev;
+	p->prev = p->next = -1;
+}
+
+static inline void zg_lru_push_front(mp_zgram_buf_t *buf, int32_t e)
+{
+	mp_zbent_t *p = &buf->ent[e];
+	p->prev = -1;
+	p->next = buf->lru_head;
+	if (buf->lru_head >= 0) buf->ent[buf->lru_head].prev = e;
+	else buf->lru_tail = e;
+	buf->lru_head = e;
 }
 
 static const void *zg_get_blk(const mp_zgram_t *z, mp_zgram_buf_t *buf, int32_t lvl, int32_t kind, uint32_t bi)
@@ -605,20 +636,26 @@ static const void *zg_get_blk(const mp_zgram_t *z, mp_zgram_buf_t *buf, int32_t 
 	const mp_zarr_t *za;
 	mp_zbarr_t *ba;
 	size_t need_val, need_tmp;
-	void *val;
+	void *val = 0;
+	int32_t e;
 
-	if (buf->owner != z) {
-		zg_buf_reset(buf);
-		buf->owner = z;
-	}
-	ba = &buf->arr[lvl][kind];
-	if (ba->blk && ba->blk[bi])
-		return ba->blk[bi];
-
+	assert(buf->z == z);
 	za = kind == 0? &z->lvl[lvl].off : (kind == 1? &z->lvl[lvl].a : &z->lvl[lvl].len);
-	if (ba->blk == 0) {
+	if (bi >= za->n_blk) return 0;
+	ba = &buf->arr[lvl][kind];
+	if (ba->idx && ba->idx[bi] >= 0) {
+		e = ba->idx[bi];
+		if (e != buf->lru_head) {
+			zg_lru_unlink(buf, e);
+			zg_lru_push_front(buf, e);
+		}
+		return buf->ent[e].val;
+	}
+
+	if (ba->idx == 0) {
 		ba->n_blk = za->n_blk;
-		ba->blk = kom_calloc(void*, za->n_blk);
+		ba->idx = kom_malloc(int32_t, za->n_blk);
+		memset(ba->idx, -1, (size_t)za->n_blk * sizeof(int32_t));
 	}
 	need_tmp = zg_max_uncomp(za->enc, za->blk_sz);
 	if (need_tmp > buf->m_tmp) {
@@ -630,55 +667,93 @@ static const void *zg_get_blk(const mp_zgram_t *z, mp_zgram_buf_t *buf, int32_t 
 	else if (za->enc == MP_ZENC_LEN_BSHUF) need_val = (size_t)za->blk_sz * sizeof(uint64_t);
 	else need_val = (size_t)za->blk_sz * sizeof(uint32_t);
 
-	while (buf->n_ent > 0 && buf->cur_mem + need_val > buf->max_mem) {
-		mp_zbent_t e = buf->ring[buf->head];
-		buf->head = (buf->head + 1) % buf->m_ring;
-		--buf->n_ent;
-		buf->cur_mem -= e.sz;
-		buf->arr[e.lvl][e.kind].blk[e.bi] = 0;
-		free(e.val);
+	while (buf->lru_tail >= 0 && buf->cur_mem + need_val > buf->max_mem) {
+		int32_t vic = buf->lru_tail;
+		mp_zbent_t *v = &buf->ent[vic];
+		zg_lru_unlink(buf, vic);
+		buf->arr[v->lvl][v->kind].idx[v->bi] = -1;
+		buf->cur_mem -= v->cap;
+		if (val == 0 && v->cap == need_val) val = v->val;
+		else free(v->val);
+		v->val = 0;
+		v->cap = 0;
+		v->next = buf->free_head;
+		buf->free_head = vic;
 	}
 
-	val = malloc(need_val);
-	zg_decode_block(za, bi, buf->dctx, buf->tmp, buf->m_tmp, val);
-	ba->blk[bi] = val;
-	zg_buf_push(buf, lvl, kind, bi, need_val, val);
+	if (val == 0) val = malloc(need_val);
+	if (zg_decode_block(za, bi, buf->dctx, buf->tmp, buf->m_tmp, val) < 0) {
+		free(val);
+		return 0;
+	}
+
+	if (buf->free_head >= 0) {
+		e = buf->free_head;
+		buf->free_head = buf->ent[e].next;
+	} else {
+		kom_grow(mp_zbent_t, buf->ent, buf->n_ent, buf->m_ent);
+		e = buf->n_ent++;
+	}
+	buf->ent[e].bi = bi;
+	buf->ent[e].lvl = (uint8_t)lvl;
+	buf->ent[e].kind = (uint8_t)kind;
+	buf->ent[e].cap = need_val;
+	buf->ent[e].val = val;
+	zg_lru_push_front(buf, e);
+	ba->idx[bi] = e;
+	buf->cur_mem += need_val;
 	return val;
 }
 
-static inline void zg_get_off_pair(const mp_zgram_t *z, mp_zgram_buf_t *buf, int32_t lvl, uint64_t id, int64_t *is, int64_t *ie)
+static inline int zg_get_off_pair(const mp_zgram_t *z, mp_zgram_buf_t *buf, int32_t lvl, uint64_t id, int64_t *is, int64_t *ie)
 {
 	const mp_zarr_t *za = &z->lvl[lvl].off;
-	uint32_t sh = (uint32_t)zg_blk_shift(za->blk_sz);
-	uint32_t bi = (uint32_t)(id >> sh);
-	uint32_t pos = (uint32_t)(id & (za->blk_sz - 1));
-	const uint64_t *v = (const uint64_t*)zg_get_blk(z, buf, lvl, 0, bi);
+	uint32_t sh, bi, pos;
+	const uint64_t *v;
+	if (za->n_elem < 2 || id >= za->n_elem - 1 || za->n_blk == 0) return -1;
+	sh = (uint32_t)zg_blk_shift(za->blk_sz);
+	bi = (uint32_t)(id >> sh);
+	pos = (uint32_t)(id & (za->blk_sz - 1));
+	v = (const uint64_t*)zg_get_blk(z, buf, lvl, 0, bi);
+	if (v == 0) return -1;
 	*is = (int64_t)v[pos];
 	*ie = (int64_t)v[pos + 1];
+	if (*is < 0 || *ie < *is || (uint64_t)*ie > z->lvl[lvl].a.n_elem) return -1;
+	return 0;
 }
 
-static inline uint32_t zg_get_a(const mp_zgram_t *z, mp_zgram_buf_t *buf, int32_t lvl, int64_t idx)
+static inline int zg_get_a(const mp_zgram_t *z, mp_zgram_buf_t *buf, int32_t lvl, int64_t idx, uint32_t *out)
 {
 	const mp_zarr_t *za = &z->lvl[lvl].a;
-	uint32_t sh = (uint32_t)zg_blk_shift(za->blk_sz);
-	uint32_t bi = (uint32_t)((uint64_t)idx >> sh);
-	uint32_t pos = (uint32_t)((uint64_t)idx & (za->blk_sz - 1));
-	const uint32_t *v = (const uint32_t*)zg_get_blk(z, buf, lvl, 1, bi);
-	return v[pos];
+	uint32_t sh, bi, pos;
+	const uint32_t *v;
+	if (idx < 0 || (uint64_t)idx >= za->n_elem || za->n_blk == 0) return -1;
+	sh = (uint32_t)zg_blk_shift(za->blk_sz);
+	bi = (uint32_t)((uint64_t)idx >> sh);
+	pos = (uint32_t)((uint64_t)idx & (za->blk_sz - 1));
+	v = (const uint32_t*)zg_get_blk(z, buf, lvl, 1, bi);
+	if (v == 0) return -1;
+	*out = v[pos];
+	return 0;
 }
 
 static inline int64_t zg_get_len(const mp_zgram_t *z, mp_zgram_buf_t *buf, int32_t lvl, uint64_t id)
 {
+	if (lvl < 1 || (uint32_t)lvl >= z->n_lvl) return -1;
 	if (lvl == 1) {
 		int64_t is, ie;
-		zg_get_off_pair(z, buf, 1, id, &is, &ie);
+		if (zg_get_off_pair(z, buf, 1, id, &is, &ie) < 0) return -1;
 		return ie - is;
 	} else {
 		const mp_zarr_t *za = &z->lvl[lvl].len;
-		uint32_t sh = (uint32_t)zg_blk_shift(za->blk_sz);
-		uint32_t bi = (uint32_t)(id >> sh);
-		uint32_t pos = (uint32_t)(id & (za->blk_sz - 1));
-		const uint64_t *v = (const uint64_t*)zg_get_blk(z, buf, lvl, 2, bi);
+		uint32_t sh, bi, pos;
+		const uint64_t *v;
+		if (id >= za->n_elem || za->n_blk == 0) return -1;
+		sh = (uint32_t)zg_blk_shift(za->blk_sz);
+		bi = (uint32_t)(id >> sh);
+		pos = (uint32_t)(id & (za->blk_sz - 1));
+		v = (const uint64_t*)zg_get_blk(z, buf, lvl, 2, bi);
+		if (v == 0 || v[pos] > (uint64_t)INT64_MAX) return -1;
 		return (int64_t)v[pos];
 	}
 }
@@ -688,32 +763,39 @@ int64_t mp_zgram_len(const mp_zgram_t *z, mp_zgram_buf_t *buf, int32_t str_idx)
 	mp_zgram_buf_t *own = 0;
 	int64_t len;
 	if (str_idx < 0 || (uint32_t)str_idx >= z->n_str) return -1;
-	if (buf == 0) buf = own = mp_zgram_buf_init();
+	if (buf == 0) buf = own = mp_zgram_buf_init(z, 0);
 	len = zg_get_len(z, buf, (int32_t)(z->head[str_idx].head & 0xff), z->head[str_idx].head >> 9);
 	if (own) mp_zgram_buf_destroy(own);
 	return len;
 }
 
-static void mp_zgram_extract_nt_recur(const mp_zgram_t *z, mp_zgram_buf_t *buf, int32_t l, mp_id_t id1, int64_t st, int64_t en, int rev, uint8_t *str)
+static int mp_zgram_extract_nt_recur(const mp_zgram_t *z, mp_zgram_buf_t *buf, int32_t l, mp_id_t id1, int64_t st, int64_t en, int rev, uint8_t *str)
 {
 	int64_t is, ie;
-	if (st >= en) return;
-	zg_get_off_pair(z, buf, l, id1, &is, &ie);
+	if (st >= en) return 0;
+	if (l < 1 || (uint32_t)l >= z->n_lvl) return -1;
+	if (zg_get_off_pair(z, buf, l, id1, &is, &ie) < 0) return -1;
 	if (l == 1) {
 		const mp_zarr_t *za = &z->lvl[1].a;
-		uint32_t sh = (uint32_t)zg_blk_shift(za->blk_sz);
-		uint32_t mask = za->blk_sz - 1;
+		uint32_t sh, mask;
 		int64_t rem = en - st, off = 0;
-		assert(en <= ie - is);
+		if (za->n_blk == 0 || en > ie - is) return -1;
+		sh = (uint32_t)zg_blk_shift(za->blk_sz);
+		mask = za->blk_sz - 1;
 		if (!rev) {
 			int64_t pos = is + st;
 			while (rem > 0) {
 				uint32_t bi = (uint32_t)((uint64_t)pos >> sh);
 				uint32_t bo = (uint32_t)((uint64_t)pos & mask);
 				const uint8_t *blk = (const uint8_t*)zg_get_blk(z, buf, 1, 1, bi);
-				int64_t take = (int64_t)za->blk_sz - bo;
+				int64_t j, take = (int64_t)za->blk_sz - bo;
+				if (blk == 0) return -1;
 				if (take > rem) take = rem;
-				memcpy(&str[off], &blk[bo], (size_t)take);
+				for (j = 0; j < take; ++j) {
+					uint8_t b = blk[bo + j];
+					if (b >= 5) return -1;
+					str[off + j] = b;
+				}
 				pos += take, off += take, rem -= take;
 			}
 		} else {
@@ -723,9 +805,13 @@ static void mp_zgram_extract_nt_recur(const mp_zgram_t *z, mp_zgram_buf_t *buf, 
 				uint32_t bo = (uint32_t)((uint64_t)pos & mask);
 				const uint8_t *blk = (const uint8_t*)zg_get_blk(z, buf, 1, 1, bi);
 				int64_t j, take = (int64_t)bo + 1;
+				if (blk == 0) return -1;
 				if (take > rem) take = rem;
-				for (j = 0; j < take; ++j)
-					str[off + j] = mp_pn_comp0(blk[bo - j]);
+				for (j = 0; j < take; ++j) {
+					uint8_t b = blk[bo - j];
+					if (b >= 5) return -1;
+					str[off + j] = mp_pn_comp0(b);
+				}
 				pos -= take, off += take, rem -= take;
 			}
 		}
@@ -734,36 +820,49 @@ static void mp_zgram_extract_nt_recur(const mp_zgram_t *z, mp_zgram_buf_t *buf, 
 		int64_t en1 = !rev? ie : is - 1;
 		int64_t step = !rev? 1 : -1, i, k, off = 0;
 		for (i = st1, k = 0; i != en1; i += step) {
-			uint32_t idr0 = zg_get_a(z, buf, l, i);
-			mp_id_t id0 = idr0 >> 1;
-			int64_t len0 = zg_get_len(z, buf, l - 1, id0);
+			uint32_t idr0;
+			mp_id_t id0;
+			int64_t len0;
+			if (zg_get_a(z, buf, l, i, &idr0) < 0) return -1;
+			id0 = idr0 >> 1;
+			len0 = zg_get_len(z, buf, l - 1, id0);
+			if (len0 <= 0 || len0 > INT64_MAX - k) return -1;
 			if (k + len0 > st) {
 				int64_t st2 = k > st? k : st;
 				int64_t en2 = k + len0 < en? k + len0 : en;
-				mp_zgram_extract_nt_recur(z, buf, l - 1, id0, st2 - k, en2 - k, (idr0 & 1) ^ !!rev, &str[off]);
+				if (mp_zgram_extract_nt_recur(z, buf, l - 1, id0, st2 - k, en2 - k, (idr0 & 1) ^ !!rev, &str[off]) < 0)
+					return -1;
 				off += en2 - st2;
 				if (k + len0 >= en) break;
 			}
 			k += len0;
 		}
-		assert(off == en - st);
+		if (off != en - st) return -1;
 	}
+	return 0;
 }
 
 int64_t mp_zgram_extract_nt(const mp_zgram_t *z, mp_zgram_buf_t *buf, int32_t str_idx, int64_t st, int64_t en, int rev, uint8_t *str)
 {
 	mp_zgram_buf_t *own = 0;
-	int64_t len, st1, en1;
+	int64_t len, st1, en1, ret;
 	uint64_t head;
 	if (str_idx < 0 || (uint32_t)str_idx >= z->n_str || st >= en) return -1;
-	if (buf == 0) buf = own = mp_zgram_buf_init();
+	if (buf == 0) buf = own = mp_zgram_buf_init(z, 0);
 	len = mp_zgram_len(z, buf, str_idx);
+	if (len < 0) {
+		if (own) mp_zgram_buf_destroy(own);
+		return -1;
+	}
 	st = st > 0? st : 0;
 	en = en < len? en : len;
 	st1 = !rev? st : len - en;
 	en1 = !rev? en : len - st;
 	head = z->head[str_idx].head;
-	mp_zgram_extract_nt_recur(z, buf, (int32_t)(head & 0xff), (mp_id_t)(head >> 9), st1, en1, (int)((head >> 8) & 1) ^ !!rev, str);
+	if (mp_zgram_extract_nt_recur(z, buf, (int32_t)(head & 0xff), (mp_id_t)(head >> 9), st1, en1, (int)((head >> 8) & 1) ^ !!rev, str) < 0)
+		ret = -1;
+	else
+		ret = en - st;
 	if (own) mp_zgram_buf_destroy(own);
-	return en - st;
+	return ret;
 }

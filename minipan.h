@@ -51,7 +51,7 @@ int64_t mp_raw_extract_nt(const mp_raw_t *d, int32_t str_idx, int64_t st, int64_
 int32_t mp_raw_write(const char *fn, const mp_raw_t *d);
 mp_raw_t *mp_raw_read(const char *fn);
 void *mp_read_core(const char *fn, mp_fmt_t *fmt);
-mp_raw_t *mp_read(const char *fn);
+mp_raw_t *mp_read(const char *fn, int32_t n_thread);
 
 // in merge.c
 void mp_build_merge(mp_build_t *b, const mp_raw_t *d);

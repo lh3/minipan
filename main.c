@@ -87,7 +87,7 @@ int main_extract(int argc, char *argv[])
 	}
 	if (fmt == MP_FMT_MPZ) {
 		mp_zgram_t *z = (mp_zgram_t*)p;
-		mp_zgram_buf_t *buf = mp_zgram_buf_init();
+		mp_zgram_buf_t *buf = mp_zgram_buf_init(z, 0);
 		for (i = o.ind + 1; i < argc; ++i) {
 			int32_t str_idx, rev;
 			int64_t st, en, len;
@@ -95,11 +95,21 @@ int main_extract(int argc, char *argv[])
 			if (str_idx >= 0) {
 				uint8_t *str = kom_calloc(uint8_t, en - st + 1);
 				len = mp_zgram_extract_nt(z, buf, str_idx, st, en, rev, str);
-				print_extract_seq(z->head[str_idx].label, st, en, rev, len, str);
+				if (len >= 0) {
+					print_extract_seq(z->head[str_idx].label, st, en, rev, len, str);
+				} else {
+					if (kom_verbose >= 1)
+						fprintf(stderr, "[E::%s] failed to extract region '%s' (corrupted archive?)\n", __func__, argv[i]);
+					ret = 1;
+				}
 				free(str);
 			} else {
-				if (kom_verbose >= 1)
-					fprintf(stderr, "[E::%s] failed to parse region '%s'; skipped\n", __func__, argv[i]);
+				if (kom_verbose >= 1) {
+					if (str_idx == -2)
+						fprintf(stderr, "[E::%s] failed to decode sequence length for '%s' (corrupted archive?)\n", __func__, argv[i]);
+					else
+						fprintf(stderr, "[E::%s] failed to parse region '%s'; skipped\n", __func__, argv[i]);
+				}
 				ret = 1;
 			}
 		}
@@ -130,19 +140,21 @@ int main_extract(int argc, char *argv[])
 int main_merge(int argc, char *argv[])
 {
 	ketopt_t o = KETOPT_INIT;
-	int i, c, is_z = 0;
+	int i, c, is_z = 0, n_thread = 1;
 	mp_build_t *b = 0;
 	char *fn_out = 0;
-	while ((c = ketopt(&o, argc, argv, 1, "o:z", 0)) >= 0) {
+	while ((c = ketopt(&o, argc, argv, 1, "o:zt:", 0)) >= 0) {
 		if (c == 'o') fn_out = o.arg;
 		else if (c == 'z') is_z = 1;
+		else if (c == 't') n_thread = atoi(o.arg);
 	}
+	if (n_thread < 1) n_thread = 1;
 	if (argc - o.ind < 2) {
-		fprintf(stderr, "Usage: minipan %s [-z] [-o FILE] <idx1.mp[rz]> <idx2.mp[rz]> [...]\n", argv[0]);
+		fprintf(stderr, "Usage: minipan %s [-z] [-t INT] [-o FILE] <idx1.mp[rz]> <idx2.mp[rz]> [...]\n", argv[0]);
 		return 1;
 	}
 	for (i = o.ind; i < argc; ++i) {
-		mp_raw_t *d = mp_read(argv[i]);
+		mp_raw_t *d = mp_read(argv[i], n_thread);
 		if (d == 0) {
 			fprintf(stderr, "[E::%s] failed to open archive '%s'\n", __func__, argv[i]);
 			if (b) mp_build_destroy(b);
@@ -156,17 +168,22 @@ int main_merge(int argc, char *argv[])
 	}
 	if (fn_out) {
 		mp_raw_t *d = mp_raw_from_build(b, 0); // b is destroyed here
+		int32_t wret;
 		if (is_z) {
 			mp_zopt_t zo;
 			mp_zgram_t *z;
 			mp_zopt_init(&zo);
-			z = mp_zg_from_raw(d, &zo, 1);
-			mp_zgram_write(fn_out, z);
+			z = mp_zg_from_raw(d, &zo, n_thread);
+			wret = mp_zgram_write(fn_out, z);
 			mp_zgram_destroy(z);
 		} else {
-			mp_raw_write(fn_out, d);
+			wret = mp_raw_write(fn_out, d);
 		}
 		mp_raw_destroy(d);
+		if (wret < 0) {
+			fprintf(stderr, "[E::%s] failed to write archive '%s'\n", __func__, fn_out);
+			return 1;
+		}
 	} else if (b) {
 		mp_build_destroy(b);
 	}
@@ -176,18 +193,20 @@ int main_merge(int argc, char *argv[])
 int main_norm(int argc, char *argv[])
 {
 	ketopt_t o = KETOPT_INIT;
-	int c, is_z = 0;
+	int c, is_z = 0, n_thread = 1;
 	char *fn_out = 0;
 	mp_raw_t *d;
-	while ((c = ketopt(&o, argc, argv, 1, "o:z", 0)) >= 0) {
+	while ((c = ketopt(&o, argc, argv, 1, "o:zt:", 0)) >= 0) {
 		if (c == 'o') fn_out = o.arg;
 		else if (c == 'z') is_z = 1;
+		else if (c == 't') n_thread = atoi(o.arg);
 	}
+	if (n_thread < 1) n_thread = 1;
 	if (argc - o.ind < 1) {
-		fprintf(stderr, "Usage: minipan %s [-z] [-o FILE] <idx.mp[rz]>\n", argv[0]);
+		fprintf(stderr, "Usage: minipan %s [-z] [-t INT] [-o FILE] <idx.mp[rz]>\n", argv[0]);
 		return 1;
 	}
-	d = mp_read(argv[o.ind]);
+	d = mp_read(argv[o.ind], n_thread);
 	if (d == 0) {
 		fprintf(stderr, "[E::%s] failed to open archive '%s'\n", __func__, argv[o.ind]);
 		return 1;
@@ -195,15 +214,21 @@ int main_norm(int argc, char *argv[])
 	mp_norm(d);
 	mp_raw_infer_len(d);
 	if (fn_out) {
+		int32_t wret;
 		if (is_z) {
 			mp_zopt_t zo;
 			mp_zgram_t *z;
 			mp_zopt_init(&zo);
-			z = mp_zg_from_raw(d, &zo, 1);
-			mp_zgram_write(fn_out, z);
+			z = mp_zg_from_raw(d, &zo, n_thread);
+			wret = mp_zgram_write(fn_out, z);
 			mp_zgram_destroy(z);
 		} else {
-			mp_raw_write(fn_out, d);
+			wret = mp_raw_write(fn_out, d);
+		}
+		if (wret < 0) {
+			fprintf(stderr, "[E::%s] failed to write archive '%s'\n", __func__, fn_out);
+			mp_raw_destroy(d);
+			return 1;
 		}
 	}
 	mp_raw_destroy(d);
@@ -213,16 +238,18 @@ int main_norm(int argc, char *argv[])
 int main_stat(int argc, char *argv[])
 {
 	ketopt_t o = KETOPT_INIT;
-	int c;
+	int c, n_thread = 1;
 	int32_t i, l;
 	mp_raw_t *d;
-	while ((c = ketopt(&o, argc, argv, 1, "", 0)) >= 0) {
+	while ((c = ketopt(&o, argc, argv, 1, "t:", 0)) >= 0) {
+		if (c == 't') n_thread = atoi(o.arg);
 	}
+	if (n_thread < 1) n_thread = 1;
 	if (argc - o.ind < 1) {
-		fprintf(stderr, "Usage: minipan %s <idx.mp[rz]>\n", argv[0]);
+		fprintf(stderr, "Usage: minipan %s [-t INT] <idx.mp[rz]>\n", argv[0]);
 		return 1;
 	}
-	d = mp_read(argv[o.ind]);
+	d = mp_read(argv[o.ind], n_thread);
 	if (d == 0) {
 		fprintf(stderr, "[E::%s] failed to open archive '%s'\n", __func__, argv[o.ind]);
 		return 1;
@@ -305,6 +332,10 @@ int main_convert(int argc, char *argv[])
 	} else if (fmt == MP_FMT_MPZ) {
 		mp_raw_t *d = mp_raw_from_zg((mp_zgram_t*)p, n_thread);
 		mp_zgram_destroy((mp_zgram_t*)p);
+		if (d == 0) {
+			fprintf(stderr, "[E::%s] failed to decode MPZ file '%s'\n", __func__, argv[o.ind]);
+			return 1;
+		}
 		if (mp_raw_write(fn_out, d) < 0) {
 			fprintf(stderr, "[E::%s] failed to write MPR file '%s'\n", __func__, fn_out);
 			ret = 1;

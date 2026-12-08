@@ -62,11 +62,14 @@ int32_t mp_raw_parse_reg(const mp_raw_t *d, const char *s, int64_t *st, int64_t 
 int32_t mp_zgram_parse_reg(const mp_zgram_t *z, mp_zgram_buf_t *buf, const char *s, int64_t *st, int64_t *en, int *rev)
 {
 	int32_t str_idx, l_lbl;
+	int64_t len;
 	char *buf0;
 
 	str_idx = mp_zgram_label2idx(z, s);
 	if (str_idx >= 0) {
-		*st = 0, *en = mp_zgram_len(z, buf, str_idx), *rev = 0;
+		len = mp_zgram_len(z, buf, str_idx);
+		if (len < 0) return -2;
+		*st = 0, *en = len, *rev = 0;
 		return str_idx;
 	}
 	l_lbl = parse_reg_coords(s, st, en);
@@ -77,6 +80,8 @@ int32_t mp_zgram_parse_reg(const mp_zgram_t *z, mp_zgram_buf_t *buf, const char 
 	str_idx = mp_zgram_label2idx(z, buf0);
 	free(buf0);
 	if (str_idx < 0) return -1;
-	clamp_reg(mp_zgram_len(z, buf, str_idx), st, en, rev);
+	len = mp_zgram_len(z, buf, str_idx);
+	if (len < 0) return -2;
+	clamp_reg(len, st, en, rev);
 	return str_idx;
 }

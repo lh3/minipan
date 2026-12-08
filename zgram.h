@@ -1,6 +1,7 @@
 #ifndef MP_ZGRAM_H
 #define MP_ZGRAM_H
 
+#include <stddef.h>
 #include "minipan.h"
 
 typedef enum {
@@ -53,7 +54,7 @@ void mp_zgram_destroy(mp_zgram_t *z);
 int32_t mp_zgram_write(const char *fn, const mp_zgram_t *z);
 mp_zgram_t *mp_zgram_read(const char *fn);
 
-mp_zgram_buf_t *mp_zgram_buf_init(void);
+mp_zgram_buf_t *mp_zgram_buf_init(const mp_zgram_t *z, size_t max_mem); // max_mem==0 for auto
 void mp_zgram_buf_destroy(mp_zgram_buf_t *buf);
 
 int32_t mp_zgram_label2idx(const mp_zgram_t *z, const char *label);
