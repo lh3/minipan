@@ -19,7 +19,7 @@ static int usage(FILE *fp, int is_long)
 	fprintf(fp, "Commands:\n");
 	fprintf(fp, "  build      build archive\n");
 	fprintf(fp, "  merge      merge archives\n");
-	fprintf(fp, "  norm       normalize an archive\n");
+//	fprintf(fp, "  norm       normalize an archive\n");
 	fprintf(fp, "  convert    convert between MPR and MPZ formats\n");
 	fprintf(fp, "  extract    extract a subsequence\n");
 	fprintf(fp, "  stat       print archive statistics\n");
@@ -196,17 +196,29 @@ int main_merge(int argc, char *argv[])
 int main_norm(int argc, char *argv[])
 {
 	ketopt_t o = KETOPT_INIT;
-	int c, is_z = 0, n_thread = 1;
+	int c, n_thread = 1;
 	char *fn_out = 0;
+	mp_fmt_t fmt = MP_FMT_MPZ;
 	mp_raw_t *d;
-	while ((c = ketopt(&o, argc, argv, 1, "o:zt:", 0)) >= 0) {
+	while ((c = ketopt(&o, argc, argv, 1, "o:t:O:", 0)) >= 0) {
 		if (c == 'o') fn_out = o.arg;
-		else if (c == 'z') is_z = 1;
 		else if (c == 't') n_thread = atoi(o.arg);
+		else if (c == 'O') {
+			if (*o.arg == 'z') fmt = MP_FMT_MPZ;
+			else if (*o.arg == 'r') fmt = MP_FMT_MPR;
+			else {
+				fprintf(stderr, "ERROR: unrecognized format '%c'\n", *o.arg);
+				return 1;
+			}
+		}
 	}
 	if (n_thread < 1) n_thread = 1;
 	if (argc - o.ind < 1) {
-		fprintf(stderr, "Usage: minipan %s [-z] [-t INT] [-o FILE] <idx.mp[rz]>\n", argv[0]);
+		fprintf(stderr, "Usage: minipan %s [options] -o <idx.mp[zr]> <idx.mp[zr]>\n", argv[0]);
+		fprintf(stderr, "Options:\n");
+		fprintf(stderr, "  -t INT      number of (de)compression threads [1]\n");
+		fprintf(stderr, "  -o FILE     output file (required)\n");
+		fprintf(stderr, "  -O CHAR     output format: 'z' for compressed or 'r' for raw grammar [z]\n");
 		return 1;
 	}
 	d = mp_read(argv[o.ind], n_thread);
@@ -218,7 +230,7 @@ int main_norm(int argc, char *argv[])
 	mp_raw_infer_len(d);
 	if (fn_out) {
 		int32_t wret;
-		if (is_z) {
+		if (fmt == MP_FMT_MPZ) {
 			mp_zopt_t zo;
 			mp_zgram_t *z;
 			mp_zopt_init(&zo);

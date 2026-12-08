@@ -156,7 +156,7 @@ int32_t mp_build_file(const mp_bopt_t *opt, mp_build_t *b0, const char *fn)
 
 int main_build(int argc, char *argv[])
 {
-	int32_t i, c, is_z = 0;
+	int32_t i, c;
 	ketopt_t o = KETOPT_INIT;
 	mp_build_t *b;
 	mp_raw_t *d;
@@ -164,19 +164,26 @@ int main_build(int argc, char *argv[])
 	char *fn_out = 0, *fn_in = 0;
 
 	mp_bopt_init(&opt);
-	while ((c = ketopt(&o, argc, argv, 1, "o:i:t:K:z", 0)) >= 0) {
+	while ((c = ketopt(&o, argc, argv, 1, "o:i:t:K:O:", 0)) >= 0) {
 		if (c == 'o') fn_out = o.arg;
 		else if (c == 'i') fn_in = o.arg;
 		else if (c == 't') opt.n_thread = atoi(o.arg);
 		else if (c == 'K') opt.batch_size = kom_parse_num(o.arg, 0);
-		else if (c == 'z') is_z = 1;
+		else if (c == 'O') {
+			if (*o.arg == 'z') opt.fmt = MP_FMT_MPZ;
+			else if (*o.arg == 'r') opt.fmt = MP_FMT_MPR;
+			else {
+				fprintf(stderr, "ERROR: unrecognized format '%c'\n", *o.arg);
+				return 1;
+			}
+		}
 	}
 	if (o.ind == argc) {
-		fprintf(stderr, "Usage: minipan %s [options] <in.fa> [...]\n", argv[0]);
+		fprintf(stderr, "Usage: minipan %s [options] -o <out.mp[zr]> <in.fa> [...]\n", argv[0]);
 		fprintf(stderr, "Options:\n");
-		fprintf(stderr, "  -i FILE      input archive (.mpr or .mpz) []\n");
-		fprintf(stderr, "  -o FILE      output archive (required)\n");
-		fprintf(stderr, "  -z           output compressed MPZ archive\n");
+		fprintf(stderr, "  -i FILE      input file name (.mp[zr]) []\n");
+		fprintf(stderr, "  -o FILE      output file name (required)\n");
+		fprintf(stderr, "  -O CHAR      output format: 'z' for compressed or 'r' for raw grammar [z]\n");
 		fprintf(stderr, "  -t INT       number of threads [%d]\n", opt.n_thread);
 		return 1;
 	}
@@ -207,7 +214,7 @@ int main_build(int argc, char *argv[])
 	d = mp_raw_from_build(b, opt.n_thread > 1? 1 : 0); // b is destroyed after the call
 	if (fn_out) {
 		int32_t wret;
-		if (is_z) {
+		if (opt.fmt == MP_FMT_MPZ) {
 			mp_zopt_t zo;
 			mp_zgram_t *z;
 			mp_zopt_init(&zo);

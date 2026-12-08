@@ -25,6 +25,7 @@ typedef struct mp_raw_s mp_raw_t;
 
 typedef struct {
 	mp_alphabet_t at;
+	mp_fmt_t fmt;
 	int32_t n_thread;
 	int64_t batch_size;
 } mp_bopt_t;
