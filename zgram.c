@@ -1,6 +1,5 @@
 #include <stdlib.h>
 #include <string.h>
-#include <stdio.h>
 #include <assert.h>
 #include <zstd.h>
 #include "mppriv.h"
@@ -433,8 +432,6 @@ int32_t mp_zgram_index_label(mp_zgram_t *z)
 		mp_strmap_put(z->h, z->head[i].label, i, &absent);
 		if (!absent) ++n_dup;
 	}
-	if (kom_verbose >= 2 && n_dup != 0)
-		fprintf(stderr, "[W::%s] duplicated string names; only the first is recognized\n", __func__);
 	return n_dup;
 }
 
