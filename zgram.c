@@ -1,5 +1,6 @@
 #include <stdlib.h>
 #include <string.h>
+#include <stdio.h>
 #include <assert.h>
 #include <zstd.h>
 #include "mppriv.h"
@@ -179,8 +180,15 @@ static int zg_decode_block(const mp_zarr_t *za, uint32_t bi, ZSTD_DCtx *dctx,
 	csz = (size_t)(za->blk_off[bi + 1] - za->blk_off[bi]);
 
 	if (za->enc == MP_ZENC_RAW_U8) {
+		uint8_t *p = (uint8_t*)out;
+		if (za->bit > 8) return -1;
 		dsz = ZSTD_decompressDCtx(dctx, out, ne, csrc, csz);
 		if (ZSTD_isError(dsz) || dsz != ne) return -1;
+		if (za->bit < 8) {
+			uint8_t bad = 0, mask = (uint8_t)(~((1U << za->bit) - 1));
+			for (j = 0; j < ne; ++j) bad |= (uint8_t)(p[j] & mask);
+			if (bad) return -1;
+		}
 		return 0;
 	}
 	dsz = ZSTD_decompressDCtx(dctx, tmp, tmp_cap, csrc, csz);
@@ -425,6 +433,8 @@ int32_t mp_zgram_index_label(mp_zgram_t *z)
 		mp_strmap_put(z->h, z->head[i].label, i, &absent);
 		if (!absent) ++n_dup;
 	}
+	if (kom_verbose >= 2 && n_dup != 0)
+		fprintf(stderr, "[W::%s] duplicated string names; only the first is recognized\n", __func__);
 	return n_dup;
 }
 
@@ -478,7 +488,7 @@ mp_zgram_t *mp_zg_from_raw(const mp_raw_t *d, const mp_zopt_t *zo, int32_t n_thr
 		p += strlen(p) + 1;
 	}
 	for (i = 1; i < d->n_lvl; ++i) {
-		uint8_t a_enc = i == 1? MP_ZENC_RAW_U8 : (i <= 3? MP_ZENC_A_VAR : MP_ZENC_A_4REG);
+		uint8_t a_enc = i == 1? (d->lvl[1].a.b <= 8? MP_ZENC_RAW_U8 : MP_ZENC_A_VAR) : (i <= 3? MP_ZENC_A_VAR : MP_ZENC_A_4REG);
 		zg_comp_arr(&d->lvl[i].off, MP_ZENC_OFF_DVAR, blk_sz, opt.zstd_lvl, n_thread, &z->lvl[i].off);
 		zg_comp_arr(&d->lvl[i].a,   a_enc,            blk_sz, opt.zstd_lvl, n_thread, &z->lvl[i].a);
 		if (i > 1)
@@ -549,11 +559,11 @@ mp_raw_t *mp_raw_from_zg(const mp_zgram_t *z, int32_t n_thread)
 
 typedef struct {
 	uint32_t n_blk;
-	int32_t *idx; // [n_blk] index into mp_zgram_buf_t::ent, or -1 if uncached
+	void **blk;   // [n_blk] direct pointer to decoded block, or NULL
+	uint8_t *ref; // [n_blk] clock reference bit
 } mp_zbarr_t;
 
 typedef struct {
-	int32_t prev, next; // doubly-linked LRU list (-1 = none)
 	uint32_t bi;
 	uint8_t lvl, kind;
 	size_t cap;
@@ -567,9 +577,8 @@ struct mp_zgram_buf_s {
 	uint8_t *tmp;
 	mp_zbarr_t arr[MP_LVL_MAX][3]; // [lvl][0=off, 1=a, 2=len]
 	size_t cur_mem, max_mem;
-	int32_t lru_head, lru_tail;    // MRU at head, LRU at tail
-	int32_t free_head;             // freelist of evicted slots in ent[]
-	int32_t n_ent, m_ent;
+	int near_cap;                  // 1 once cur_mem >= max_mem / 2
+	int32_t hand, n_ent, m_ent;
 	mp_zbent_t *ent;
 };
 
@@ -592,7 +601,6 @@ mp_zgram_buf_t *mp_zgram_buf_init(const mp_zgram_t *z, size_t max_mem)
 	buf->z = z;
 	buf->dctx = ZSTD_createDCtx();
 	buf->max_mem = max_mem > 0? max_mem : zg_buf_default_mem(z);
-	buf->lru_head = buf->lru_tail = buf->free_head = -1;
 	return buf;
 }
 
@@ -602,60 +610,32 @@ void mp_zgram_buf_destroy(mp_zgram_buf_t *buf)
 	if (buf == 0) return;
 	for (i = 0; i < buf->n_ent; ++i)
 		free(buf->ent[i].val);
-	for (l = 0; l < MP_LVL_MAX; ++l)
-		for (k = 0; k < 3; ++k)
-			free(buf->arr[l][k].idx);
+	for (l = 0; l < MP_LVL_MAX; ++l) {
+		for (k = 0; k < 3; ++k) {
+			free(buf->arr[l][k].blk);
+			free(buf->arr[l][k].ref);
+		}
+	}
 	ZSTD_freeDCtx(buf->dctx);
 	free(buf->tmp);
 	free(buf->ent);
 	free(buf);
 }
 
-static inline void zg_lru_unlink(mp_zgram_buf_t *buf, int32_t e)
+static const void *zg_get_blk_miss(const mp_zgram_t *z, mp_zgram_buf_t *buf, int32_t lvl, int32_t kind, uint32_t bi)
 {
-	mp_zbent_t *p = &buf->ent[e];
-	if (p->prev >= 0) buf->ent[p->prev].next = p->next;
-	else buf->lru_head = p->next;
-	if (p->next >= 0) buf->ent[p->next].prev = p->prev;
-	else buf->lru_tail = p->prev;
-	p->prev = p->next = -1;
-}
-
-static inline void zg_lru_push_front(mp_zgram_buf_t *buf, int32_t e)
-{
-	mp_zbent_t *p = &buf->ent[e];
-	p->prev = -1;
-	p->next = buf->lru_head;
-	if (buf->lru_head >= 0) buf->ent[buf->lru_head].prev = e;
-	else buf->lru_tail = e;
-	buf->lru_head = e;
-}
-
-static const void *zg_get_blk(const mp_zgram_t *z, mp_zgram_buf_t *buf, int32_t lvl, int32_t kind, uint32_t bi)
-{
-	const mp_zarr_t *za;
-	mp_zbarr_t *ba;
+	const mp_zarr_t *za = kind == 0? &z->lvl[lvl].off : (kind == 1? &z->lvl[lvl].a : &z->lvl[lvl].len);
+	mp_zbarr_t *ba = &buf->arr[lvl][kind];
 	size_t need_val, need_tmp;
 	void *val = 0;
-	int32_t e;
+	mp_zbent_t *e;
 
 	assert(buf->z == z);
-	za = kind == 0? &z->lvl[lvl].off : (kind == 1? &z->lvl[lvl].a : &z->lvl[lvl].len);
 	if (bi >= za->n_blk) return 0;
-	ba = &buf->arr[lvl][kind];
-	if (ba->idx && ba->idx[bi] >= 0) {
-		e = ba->idx[bi];
-		if (e != buf->lru_head) {
-			zg_lru_unlink(buf, e);
-			zg_lru_push_front(buf, e);
-		}
-		return buf->ent[e].val;
-	}
-
-	if (ba->idx == 0) {
+	if (ba->blk == 0) {
 		ba->n_blk = za->n_blk;
-		ba->idx = kom_malloc(int32_t, za->n_blk);
-		memset(ba->idx, -1, (size_t)za->n_blk * sizeof(int32_t));
+		ba->blk = kom_calloc(void*, za->n_blk);
+		ba->ref = kom_calloc(uint8_t, za->n_blk);
 	}
 	need_tmp = zg_max_uncomp(za->enc, za->blk_sz);
 	if (need_tmp > buf->m_tmp) {
@@ -667,18 +647,23 @@ static const void *zg_get_blk(const mp_zgram_t *z, mp_zgram_buf_t *buf, int32_t 
 	else if (za->enc == MP_ZENC_LEN_BSHUF) need_val = (size_t)za->blk_sz * sizeof(uint64_t);
 	else need_val = (size_t)za->blk_sz * sizeof(uint32_t);
 
-	while (buf->lru_tail >= 0 && buf->cur_mem + need_val > buf->max_mem) {
-		int32_t vic = buf->lru_tail;
-		mp_zbent_t *v = &buf->ent[vic];
-		zg_lru_unlink(buf, vic);
-		buf->arr[v->lvl][v->kind].idx[v->bi] = -1;
+	while (buf->n_ent > 0 && buf->cur_mem + need_val > buf->max_mem) {
+		mp_zbent_t *v;
+		uint8_t *r;
+		if (buf->hand >= buf->n_ent) buf->hand = 0;
+		v = &buf->ent[buf->hand];
+		r = &buf->arr[v->lvl][v->kind].ref[v->bi];
+		if (*r) {
+			*r = 0;
+			if (++buf->hand >= buf->n_ent) buf->hand = 0;
+			continue;
+		}
+		buf->arr[v->lvl][v->kind].blk[v->bi] = 0;
 		buf->cur_mem -= v->cap;
 		if (val == 0 && v->cap == need_val) val = v->val;
 		else free(v->val);
-		v->val = 0;
-		v->cap = 0;
-		v->next = buf->free_head;
-		buf->free_head = vic;
+		buf->ent[buf->hand] = buf->ent[--buf->n_ent];
+		if (buf->hand >= buf->n_ent) buf->hand = 0;
 	}
 
 	if (val == 0) val = malloc(need_val);
@@ -687,22 +672,28 @@ static const void *zg_get_blk(const mp_zgram_t *z, mp_zgram_buf_t *buf, int32_t 
 		return 0;
 	}
 
-	if (buf->free_head >= 0) {
-		e = buf->free_head;
-		buf->free_head = buf->ent[e].next;
-	} else {
-		kom_grow(mp_zbent_t, buf->ent, buf->n_ent, buf->m_ent);
-		e = buf->n_ent++;
-	}
-	buf->ent[e].bi = bi;
-	buf->ent[e].lvl = (uint8_t)lvl;
-	buf->ent[e].kind = (uint8_t)kind;
-	buf->ent[e].cap = need_val;
-	buf->ent[e].val = val;
-	zg_lru_push_front(buf, e);
-	ba->idx[bi] = e;
+	kom_grow(mp_zbent_t, buf->ent, buf->n_ent, buf->m_ent);
+	e = &buf->ent[buf->n_ent++];
+	e->bi = bi;
+	e->lvl = (uint8_t)lvl;
+	e->kind = (uint8_t)kind;
+	e->cap = need_val;
+	e->val = val;
+	ba->blk[bi] = val;
+	ba->ref[bi] = 1;
 	buf->cur_mem += need_val;
+	if (!buf->near_cap && buf->cur_mem >= (buf->max_mem >> 1)) buf->near_cap = 1;
 	return val;
+}
+
+static inline const void *zg_get_blk(const mp_zgram_t *z, mp_zgram_buf_t *buf, int32_t lvl, int32_t kind, uint32_t bi)
+{
+	const mp_zbarr_t *ba = &buf->arr[lvl][kind];
+	if (ba->blk && bi < ba->n_blk && ba->blk[bi]) {
+		if (buf->near_cap && !ba->ref[bi]) ba->ref[bi] = 1;
+		return ba->blk[bi];
+	}
+	return zg_get_blk_miss(z, buf, lvl, kind, bi);
 }
 
 static inline int zg_get_off_pair(const mp_zgram_t *z, mp_zgram_buf_t *buf, int32_t lvl, uint64_t id, int64_t *is, int64_t *ie)
@@ -764,6 +755,7 @@ int64_t mp_zgram_len(const mp_zgram_t *z, mp_zgram_buf_t *buf, int32_t str_idx)
 	int64_t len;
 	if (str_idx < 0 || (uint32_t)str_idx >= z->n_str) return -1;
 	if (buf == 0) buf = own = mp_zgram_buf_init(z, 0);
+	assert(buf->z == z);
 	len = zg_get_len(z, buf, (int32_t)(z->head[str_idx].head & 0xff), z->head[str_idx].head >> 9);
 	if (own) mp_zgram_buf_destroy(own);
 	return len;
@@ -788,14 +780,10 @@ static int mp_zgram_extract_nt_recur(const mp_zgram_t *z, mp_zgram_buf_t *buf, i
 				uint32_t bi = (uint32_t)((uint64_t)pos >> sh);
 				uint32_t bo = (uint32_t)((uint64_t)pos & mask);
 				const uint8_t *blk = (const uint8_t*)zg_get_blk(z, buf, 1, 1, bi);
-				int64_t j, take = (int64_t)za->blk_sz - bo;
+				int64_t take = (int64_t)za->blk_sz - bo;
 				if (blk == 0) return -1;
 				if (take > rem) take = rem;
-				for (j = 0; j < take; ++j) {
-					uint8_t b = blk[bo + j];
-					if (b >= 5) return -1;
-					str[off + j] = b;
-				}
+				memcpy(&str[off], &blk[bo], (size_t)take);
 				pos += take, off += take, rem -= take;
 			}
 		} else {
@@ -807,11 +795,8 @@ static int mp_zgram_extract_nt_recur(const mp_zgram_t *z, mp_zgram_buf_t *buf, i
 				int64_t j, take = (int64_t)bo + 1;
 				if (blk == 0) return -1;
 				if (take > rem) take = rem;
-				for (j = 0; j < take; ++j) {
-					uint8_t b = blk[bo - j];
-					if (b >= 5) return -1;
-					str[off + j] = mp_pn_comp0(b);
-				}
+				for (j = 0; j < take; ++j)
+					str[off + j] = mp_pn_comp0(blk[bo - j]);
 				pos -= take, off += take, rem -= take;
 			}
 		}
@@ -847,6 +832,7 @@ int64_t mp_zgram_extract_nt(const mp_zgram_t *z, mp_zgram_buf_t *buf, int32_t st
 	mp_zgram_buf_t *own = 0;
 	int64_t len, st1, en1, ret;
 	uint64_t head;
+	if (z->at != MP_AT_NT || z->n_lvl < 2 || z->lvl[1].a.enc != MP_ZENC_RAW_U8) return -1;
 	if (str_idx < 0 || (uint32_t)str_idx >= z->n_str || st >= en) return -1;
 	if (buf == 0) buf = own = mp_zgram_buf_init(z, 0);
 	len = mp_zgram_len(z, buf, str_idx);

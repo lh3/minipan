@@ -147,6 +147,7 @@ static int zg_read_arr(FILE *fp, mp_zarr_t *za)
 	za->bit     = (uint8_t)((hdr[2] >> 8) & 0xff);
 	za->data_sz = hdr[3];
 	if (za->enc > MP_ZENC_A_4REG || za->bit > 64) return -1;
+	if (za->enc == MP_ZENC_RAW_U8 && za->bit > 8) return -1;
 	{
 		uint64_t n_log = za->enc == MP_ZENC_OFF_DVAR? (za->n_elem > 0? za->n_elem - 1 : 0) : za->n_elem;
 		if (za->n_blk == 0) {
@@ -251,7 +252,7 @@ static mp_zgram_t *mp_zgram_read_body(FILE *fp)
 		    zg_read_arr(fp, &z->lvl[i].a)   < 0 ||
 		    zg_read_arr(fp, &z->lvl[i].len) < 0) goto fail_zgram;
 		if (z->lvl[i].off.n_blk > 0 && z->lvl[i].off.enc != MP_ZENC_OFF_DVAR) goto fail_zgram;
-		if (i == 1 && z->lvl[i].a.n_blk > 0 && z->lvl[i].a.enc != MP_ZENC_RAW_U8) goto fail_zgram;
+		if (i == 1 && z->lvl[i].a.n_blk > 0 && z->lvl[i].a.enc != MP_ZENC_RAW_U8 && z->lvl[i].a.enc != MP_ZENC_A_VAR) goto fail_zgram;
 		if (i > 1 && z->lvl[i].a.n_blk > 0 && z->lvl[i].a.enc != MP_ZENC_A_VAR && z->lvl[i].a.enc != MP_ZENC_A_4REG) goto fail_zgram;
 		if (i > 1 && z->lvl[i].len.n_blk > 0 && z->lvl[i].len.enc != MP_ZENC_LEN_BSHUF) goto fail_zgram;
 		if (i > 1) {

@@ -26,7 +26,7 @@ void mp_strmap_put(void *h_, const char *s, int64_t v, int *absent)
 {
 	strmap_t *h = (strmap_t*)h_;
 	khint_t k = strmap_put(h, s, absent);
-	kh_val(h, k) = v;
+	if (*absent) kh_val(h, k) = v;
 }
 
 /********************

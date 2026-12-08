@@ -61,7 +61,7 @@ static void print_extract_seq(const char *label, int64_t st, int64_t en, int rev
 {
 	int64_t j;
 	for (j = 0; j < len; ++j)
-		str[j] = "ACGTN"[str[j]];
+		str[j] = str[j] < 5? "ACGTN"[str[j]] : 'N';
 	if (!rev) printf(">%s:%ld-%ld\n", label, (long)st + 1, (long)en);
 	else printf(">%s:%ld-%ld\n", label, (long)en, (long)st + 1);
 	fwrite(str, 1, len, stdout);
@@ -72,12 +72,15 @@ int main_extract(int argc, char *argv[])
 {
 	ketopt_t o = KETOPT_INIT;
 	int i, c, ret = 0;
+	int64_t max_mem = 0;
 	mp_fmt_t fmt;
 	void *p;
-	while ((c = ketopt(&o, argc, argv, 1, "", 0)) >= 0) {
+	while ((c = ketopt(&o, argc, argv, 1, "m:", 0)) >= 0) {
+		if (c == 'm') max_mem = kom_parse_num(o.arg, 0);
 	}
+	if (max_mem < 0) max_mem = 0;
 	if (argc - o.ind < 2) {
-		fprintf(stderr, "Usage: minipan %s <index.mp[rz]> <reg> [...]\n", argv[0]);
+		fprintf(stderr, "Usage: minipan %s [-m NUM] <index.mp[rz]> <reg> [...]\n", argv[0]);
 		return 1;
 	}
 	p = mp_read_core(argv[o.ind], &fmt);
@@ -87,7 +90,7 @@ int main_extract(int argc, char *argv[])
 	}
 	if (fmt == MP_FMT_MPZ) {
 		mp_zgram_t *z = (mp_zgram_t*)p;
-		mp_zgram_buf_t *buf = mp_zgram_buf_init(z, 0);
+		mp_zgram_buf_t *buf = mp_zgram_buf_init(z, (size_t)max_mem);
 		for (i = o.ind + 1; i < argc; ++i) {
 			int32_t str_idx, rev;
 			int64_t st, en, len;
