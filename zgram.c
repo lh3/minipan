@@ -495,23 +495,6 @@ mp_zgram_t *mp_zg_from_raw(const mp_raw_t *d, const mp_zopt_t *zo, int32_t n_thr
 	return z;
 }
 
-static void zg_infer_len0(mp_lvlr_t *l)
-{
-	uint64_t i, max_len = 0, x0 = 0, n_phrase = l->off.sz > 0? l->off.sz - 1 : 0;
-	for (i = 0; i < n_phrase; ++i) {
-		uint64_t x = bpa_get(&l->off, i + 1);
-		if (x - x0 > max_len) max_len = x - x0;
-		x0 = x;
-	}
-	bpa_init(&l->len, mp_ceil_log2_u64(max_len + 1), n_phrase);
-	if (l->len.b == 0) return;
-	for (i = 0, x0 = 0; i < n_phrase; ++i) {
-		uint64_t x = bpa_get(&l->off, i + 1);
-		bpa_set0(&l->len, i, x - x0);
-		x0 = x;
-	}
-}
-
 mp_raw_t *mp_raw_from_zg(const mp_zgram_t *z, int32_t n_thread)
 {
 	mp_raw_t *d;
@@ -537,8 +520,7 @@ mp_raw_t *mp_raw_from_zg(const mp_zgram_t *z, int32_t n_thread)
 			mp_raw_destroy(d);
 			return 0;
 		}
-		if (i == 1) zg_infer_len0(&d->lvl[1]);
-		else if (zg_decomp_arr(&z->lvl[i].len, n_thread, &d->lvl[i].len, 0) < 0) {
+		if (i > 1 && zg_decomp_arr(&z->lvl[i].len, n_thread, &d->lvl[i].len, 0) < 0) {
 			mp_raw_destroy(d);
 			return 0;
 		}

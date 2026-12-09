@@ -140,31 +140,15 @@ void mp_raw_destroy(mp_raw_t *d)
  * Infer phrase length *
  ***********************/
 
-static void mp_raw_infer_len0(mp_lvlr_t *l)
-{
-	uint64_t i, max_len, x0, n_phrase = l->off.sz - 1;
-	for (i = 0, x0 = 0, max_len = 0; i < n_phrase; ++i) {
-		uint64_t x = bpa_get(&l->off, i + 1);
-		max_len = max_len > x - x0? max_len : x - x0;
-		x0 = x;
-	}
-	bpa_init(&l->len, mp_ceil_log2_u64(max_len + 1), n_phrase);
-	for (i = 0, x0 = 0; i < n_phrase; ++i) {
-		uint64_t x = bpa_get(&l->off, i + 1);
-		bpa_set0(&l->len, i, x - x0);
-		x0 = x;
-	}
-}
-
-static void mp_raw_infer_len1(const mp_lvlr_t *l0, mp_lvlr_t *l1)
+static void mp_raw_infer_len1(int32_t l, const mp_lvlr_t *l0, mp_lvlr_t *l1)
 {
 	uint64_t i, n_phrase = l1->off.sz - 1, st, *len, max_len;
 	len = kom_calloc(uint64_t, n_phrase);
 	for (i = 0, st = 0, max_len = 0; i < n_phrase; ++i) {
 		uint64_t j, len1, en = bpa_get(&l1->off, i + 1);
 		for (j = st, len1 = 0; j < en; ++j) {
-			uint64_t id0 = bpa_get(&l1->a, j) >> 1;
-			uint64_t len0 = bpa_get(&l0->len, id0);
+			uint64_t len0, id0 = bpa_get(&l1->a, j) >> 1;
+			len0 = l > 1? bpa_get(&l0->len, id0) : bpa_get(&l0->off, id0 + 1) - bpa_get(&l0->off, id0);
 			len1 += len0;
 		}
 		len[i] = len1;
@@ -180,12 +164,13 @@ static void mp_raw_infer_len1(const mp_lvlr_t *l0, mp_lvlr_t *l1)
 void mp_raw_infer_len(mp_raw_t *d) // assuming lvl[].off and lvl[].a are set
 {
 	int32_t i;
-	for (i = 1; i < d->n_lvl; ++i)
+	for (i = 1; i < d->n_lvl; ++i) {
 		free(d->lvl[i].len.a);
-	mp_raw_infer_len0(&d->lvl[1]);
+		memset(&d->lvl[i].len, 0, sizeof(bpa_t));
+	}
 	for (i = 2; i < d->n_lvl; ++i) {
 		if (d->lvl[i].off.sz == 0) break;
-		mp_raw_infer_len1(&d->lvl[i-1], &d->lvl[i]);
+		mp_raw_infer_len1(i - 1, &d->lvl[i-1], &d->lvl[i]);
 	}
 }
 
@@ -217,8 +202,8 @@ static void mp_raw_extract_nt_recur(const mp_raw_t *d, int32_t l, mp_id_t id1, i
 		int64_t step = !rev? 1 : -1, off = 0;
 		for (i = st1, k = 0; i != en1; i += step) { // this assumes: 0 <= st < en <= bpa_get(&l1->len, id1)
 			uint64_t idr0 = bpa_get(&l1->a, i); // id0 << 1 | strand
-			int64_t id0 = idr0 >> 1;
-			int64_t len0 = bpa_get(&l0->len, id0);
+			int64_t len0, id0 = idr0 >> 1;
+			len0 = l > 2? bpa_get(&l0->len, id0) : bpa_get(&l0->off, id0 + 1) - bpa_get(&l0->off, id0);
 			if (k + len0 > st) {
 				int64_t st2 = k > st? k : st;
 				int64_t en2 = k + len0 < en? k + len0 : en;
@@ -234,7 +219,13 @@ static void mp_raw_extract_nt_recur(const mp_raw_t *d, int32_t l, mp_id_t id1, i
 
 int64_t mp_raw_len(const mp_raw_t *d, int32_t i)
 {
-	return i < 0 || i >= d->n_str? -1 : bpa_get(&d->lvl[d->head[i].head&0xff].len, d->head[i].head>>9);
+	int32_t l;
+	uint64_t id;
+	if (i < 0 || i >= d->n_str) return -1;
+	l = d->head[i].head & 0xff;
+	id = d->head[i].head >> 9;
+	return l == 1? bpa_get(&d->lvl[1].off, id + 1) - bpa_get(&d->lvl[1].off, id)
+	             : bpa_get(&d->lvl[l].len, id);
 }
 
 int32_t mp_raw_label2idx(const mp_raw_t *d, const char *label)

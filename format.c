@@ -39,12 +39,15 @@ int32_t mp_raw_write(const char *fn, const mp_raw_t *d)
 		uint64_t x = (uint64_t)l->off.sz<<8 | l->off.b;
 		uint64_t y = (uint64_t)l->a.sz<<8   | l->a.b;
 		uint64_t z = (uint64_t)l->len.sz<<8 | l->len.b;
+		uint64_t nx = bpa_n64(x&0xff, x>>8);
+		uint64_t ny = bpa_n64(y&0xff, y>>8);
+		uint64_t nz = bpa_n64(z&0xff, z>>8);
 		fwrite(&x, 8, 1, fp);
 		fwrite(&y, 8, 1, fp);
 		fwrite(&z, 8, 1, fp);
-		fwrite(l->off.a, 8, bpa_n64(x&0xff, x>>8), fp);
-		fwrite(l->a.a,   8, bpa_n64(y&0xff, y>>8), fp);
-		fwrite(l->len.a, 8, bpa_n64(z&0xff, z>>8), fp);
+		if (nx > 0) fwrite(l->off.a, 8, nx, fp);
+		if (ny > 0) fwrite(l->a.a,   8, ny, fp);
+		if (nz > 0) fwrite(l->len.a, 8, nz, fp);
 	}
 	if (ferror(fp)) ret = -1;
 	if (fp == stdout) {
@@ -93,6 +96,10 @@ static mp_raw_t *mp_raw_read_body(FILE *fp)
 		if (nx > 0 && fread(l->off.a, 8, nx, fp) != nx) goto fail_raw;
 		if (ny > 0 && fread(l->a.a,   8, ny, fp) != ny) goto fail_raw;
 		if (nw > 0 && fread(l->len.a, 8, nw, fp) != nw) goto fail_raw;
+		if (i == 1) {
+			free(l->len.a);
+			memset(&l->len, 0, sizeof(bpa_t));
+		}
 	}
 	mp_raw_index_label(d);
 	return d;

@@ -288,7 +288,7 @@ int main_stat(int argc, char *argv[])
 		for (j = 0; j < n_phrase; ++j) {
 			uint64_t off1 = bpa_get(&lvl->off, j + 1);
 			uint64_t sym = off1 - off0;
-			uint64_t len = bpa_get(&lvl->len, j);
+			uint64_t len = l == 1? sym : bpa_get(&lvl->len, j);
 			if (sym < min_sym) min_sym = sym;
 			if (sym > max_sym) max_sym = sym;
 			sum_sym += sym;
