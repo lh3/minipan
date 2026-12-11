@@ -9,7 +9,6 @@ int main_build(int argc, char *argv[]);
 int main_build0(int argc, char *argv[]);
 int main_extract(int argc, char *argv[]);
 int main_merge(int argc, char *argv[]);
-int main_norm(int argc, char *argv[]);
 int main_count(int argc, char *argv[]);
 int main_convert(int argc, char *argv[]);
 int main_stat(int argc, char *argv[]);
@@ -20,8 +19,7 @@ static int usage(FILE *fp, int is_long)
 	fprintf(fp, "Commands:\n");
 	fprintf(fp, "  build      build archive\n");
 	fprintf(fp, "  merge      merge archives\n");
-//	fprintf(fp, "  norm       normalize an archive\n");
-	fprintf(fp, "  convert    convert between MPR and MPZ formats\n");
+	fprintf(fp, "  convert    convert or normalize an archive\n");
 	fprintf(fp, "  extract    extract a subsequence\n");
 	fprintf(fp, "  stat       print archive statistics\n");
 	fprintf(fp, "  version    print the version number\n");
@@ -36,7 +34,6 @@ int main(int argc, char *argv[])
 	else if (strcmp(argv[1], "build") == 0 || strcmp(argv[1], "b") == 0) ret = main_build(argc-1, argv+1);
 	else if (strcmp(argv[1], "extract") == 0 || strcmp(argv[1], "e") == 0) ret = main_extract(argc-1, argv+1);
 	else if (strcmp(argv[1], "merge") == 0 || strcmp(argv[1], "m") == 0) ret = main_merge(argc-1, argv+1);
-	else if (strcmp(argv[1], "norm") == 0 || strcmp(argv[1], "n") == 0) ret = main_norm(argc-1, argv+1);
 	else if (strcmp(argv[1], "convert") == 0) ret = main_convert(argc-1, argv+1);
 	else if (strcmp(argv[1], "count") == 0) ret = main_count(argc-1, argv+1);
 	else if (strcmp(argv[1], "stat") == 0 || strcmp(argv[1], "s") == 0) ret = main_stat(argc-1, argv+1);
@@ -195,63 +192,6 @@ int main_merge(int argc, char *argv[])
 	return 0;
 }
 
-int main_norm(int argc, char *argv[])
-{
-	ketopt_t o = KETOPT_INIT;
-	int c, n_thread = 1;
-	char *fn_out = 0;
-	mp_fmt_t fmt = MP_FMT_MPZ;
-	mp_raw_t *d;
-	while ((c = ketopt(&o, argc, argv, 1, "o:t:O:", 0)) >= 0) {
-		if (c == 'o') fn_out = o.arg;
-		else if (c == 't') n_thread = atoi(o.arg);
-		else if (c == 'O') {
-			if (*o.arg == 'z') fmt = MP_FMT_MPZ;
-			else if (*o.arg == 'r') fmt = MP_FMT_MPR;
-			else {
-				fprintf(stderr, "ERROR: unrecognized format '%c'\n", *o.arg);
-				return 1;
-			}
-		}
-	}
-	if (n_thread < 1) n_thread = 1;
-	if (argc - o.ind < 1) {
-		fprintf(stderr, "Usage: minipan %s [options] -o <idx.mp[zr]> <idx.mp[zr]>\n", argv[0]);
-		fprintf(stderr, "Options:\n");
-		fprintf(stderr, "  -t INT      number of (de)compression threads [1]\n");
-		fprintf(stderr, "  -o FILE     output file (required)\n");
-		fprintf(stderr, "  -O CHAR     output format: 'z' for compressed or 'r' for raw grammar [z]\n");
-		return 1;
-	}
-	d = mp_read(argv[o.ind], n_thread);
-	if (d == 0) {
-		fprintf(stderr, "[E::%s] failed to open archive '%s'\n", __func__, argv[o.ind]);
-		return 1;
-	}
-	mp_norm(d);
-	mp_raw_infer_len(d);
-	if (fn_out) {
-		int32_t wret;
-		if (fmt == MP_FMT_MPZ) {
-			mp_zopt_t zo;
-			mp_zgram_t *z;
-			mp_zopt_init(&zo);
-			z = mp_zg_from_raw(d, &zo, n_thread);
-			wret = mp_zgram_write(fn_out, z);
-			mp_zgram_destroy(z);
-		} else {
-			wret = mp_raw_write(fn_out, d);
-		}
-		if (wret < 0) {
-			fprintf(stderr, "[E::%s] failed to write archive '%s'\n", __func__, fn_out);
-			mp_raw_destroy(d);
-			return 1;
-		}
-	}
-	mp_raw_destroy(d);
-	return 0;
-}
-
 int main_stat(int argc, char *argv[])
 {
 	ketopt_t o = KETOPT_INIT;
@@ -313,46 +253,79 @@ int main_stat(int argc, char *argv[])
 int main_convert(int argc, char *argv[])
 {
 	ketopt_t o = KETOPT_INIT;
-	int c, n_thread = 1, ret = 0;
+	int c, n_thread = 1, do_norm = 0, ret = 0;
 	char *fn_out = 0;
-	mp_fmt_t fmt;
+	mp_fmt_t fmt_in, fmt_out = (mp_fmt_t)0;
+	mp_raw_t *d;
 	void *p;
-	while ((c = ketopt(&o, argc, argv, 1, "o:t:", 0)) >= 0) {
+	while ((c = ketopt(&o, argc, argv, 1, "o:t:O:n", 0)) >= 0) {
 		if (c == 'o') fn_out = o.arg;
 		else if (c == 't') n_thread = atoi(o.arg);
+		else if (c == 'n') do_norm = 1;
+		else if (c == 'O') {
+			if (*o.arg == 'z') fmt_out = MP_FMT_MPZ;
+			else if (*o.arg == 'r') fmt_out = MP_FMT_MPR;
+			else {
+				fprintf(stderr, "ERROR: unrecognized format '%c'\n", *o.arg);
+				return 1;
+			}
+		}
 	}
 	if (n_thread < 1) n_thread = 1;
 	if (argc - o.ind < 1) {
-		fprintf(stderr, "Usage: minipan %s [-t INT] -o FILE <in.mp[rz]>\n", argv[0]);
+		fprintf(stderr, "Usage: minipan %s [options] -o <out.mp[zr]> <in.mp[zr]>\n", argv[0]);
+		fprintf(stderr, "Options:\n");
+		fprintf(stderr, "  -t INT      number of (de)compression threads [1]\n");
+		fprintf(stderr, "  -o FILE     output file (required)\n");
+		fprintf(stderr, "  -O CHAR     output format: 'z' for compressed or 'r' for raw [opposite of input]\n");
+		fprintf(stderr, "  -n          force re-normalization\n");
 		return 1;
 	}
 	if (fn_out == 0) {
 		fprintf(stderr, "ERROR: option `-o' is required; use `-o /dev/null' to skip output\n");
 		return 1;
 	}
-	p = mp_read_core(argv[o.ind], &fmt);
+	p = mp_read_core(argv[o.ind], &fmt_in);
 	if (p == 0) {
 		fprintf(stderr, "[E::%s] failed to read archive '%s'\n", __func__, argv[o.ind]);
 		return 1;
 	}
-	if (fmt == MP_FMT_MPR) {
-		mp_zopt_t zo;
-		mp_zgram_t *z;
-		mp_zopt_init(&zo);
-		z = mp_zg_from_raw((mp_raw_t*)p, &zo, n_thread);
-		mp_raw_destroy((mp_raw_t*)p);
-		if (mp_zgram_write(fn_out, z) < 0) {
+	if (fmt_out == (mp_fmt_t)0)
+		fmt_out = fmt_in == MP_FMT_MPR? MP_FMT_MPZ : MP_FMT_MPR;
+	if (fmt_in == MP_FMT_MPZ && fmt_out == MP_FMT_MPZ && !do_norm) {
+		if (mp_zgram_write(fn_out, (mp_zgram_t*)p) < 0) {
 			fprintf(stderr, "[E::%s] failed to write MPZ file '%s'\n", __func__, fn_out);
 			ret = 1;
 		}
-		mp_zgram_destroy(z);
-	} else if (fmt == MP_FMT_MPZ) {
-		mp_raw_t *d = mp_raw_from_zg((mp_zgram_t*)p, n_thread);
+		mp_zgram_destroy((mp_zgram_t*)p);
+		return ret;
+	}
+	if (fmt_in == MP_FMT_MPZ) {
+		d = mp_raw_from_zg((mp_zgram_t*)p, n_thread);
 		mp_zgram_destroy((mp_zgram_t*)p);
 		if (d == 0) {
 			fprintf(stderr, "[E::%s] failed to decode MPZ file '%s'\n", __func__, argv[o.ind]);
 			return 1;
 		}
+	} else {
+		d = (mp_raw_t*)p;
+	}
+	if (do_norm) {
+		mp_norm(d);
+		mp_raw_infer_len(d);
+	}
+	if (fmt_out == MP_FMT_MPZ) {
+		mp_zopt_t zo;
+		mp_zgram_t *z;
+		mp_zopt_init(&zo);
+		z = mp_zg_from_raw(d, &zo, n_thread);
+		mp_raw_destroy(d);
+		if (mp_zgram_write(fn_out, z) < 0) {
+			fprintf(stderr, "[E::%s] failed to write MPZ file '%s'\n", __func__, fn_out);
+			ret = 1;
+		}
+		mp_zgram_destroy(z);
+	} else {
 		if (mp_raw_write(fn_out, d) < 0) {
 			fprintf(stderr, "[E::%s] failed to write MPR file '%s'\n", __func__, fn_out);
 			ret = 1;
