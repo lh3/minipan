@@ -6,12 +6,25 @@
 #include "bytesmap.h"
 #include "bpa.h"
 
-typedef struct {
+/******************************************
+ * Data structures for building a grammar *
+ ******************************************/
+
+typedef struct { // buffer used for grammar building
 	int64_t m_buf;
 	mp_fp_t *buf; // buffer for revcomp and fingerprints
 	int64_t l_str, m_str;
 	mp_id_t *str; // level string
 } mp_pn_buf_t;
+
+typedef struct { // a phrase to find or insert with mp_put_batch()
+	uint64_t hash;
+	const uint8_t *p; // canonical phrase
+	const uint8_t *cand; // candidate blob in a hash table; working space of mp_put_batch()
+	uint32_t len; // in bytes
+	int32_t absent; // 1 if the phrase is new and has been inserted
+	mp_id_t id;
+} mp_put_t;
 
 typedef struct {
 	const htb_map_t *h0;
@@ -20,6 +33,18 @@ typedef struct {
 	uint64_t m_f1;
 	mp_fp_t *f1;
 } mp_lvlb_t;
+
+struct mp_build_s {
+	uint32_t n_str, m_str, n_lvl;
+	mp_alphabet_t at;
+	mp_strhead_t *head;
+	mp_lvlb_t lvl[MP_LVL_MAX];
+	htb_chunk_t *labels;
+};
+
+/***************
+ * Raw grammar *
+ ***************/
 
 typedef struct {
 	bpa_t off;
@@ -37,22 +62,13 @@ struct mp_raw_s {
 	void *h; // hash table for string label query
 };
 
-struct mp_build_s {
-	uint32_t n_str, m_str, n_lvl;
-	mp_alphabet_t at;
-	mp_strhead_t *head;
-	mp_lvlb_t lvl[MP_LVL_MAX];
-	htb_chunk_t *labels;
-};
+/*********************
+ * Private functions *
+ *********************/
 
-typedef struct { // a phrase to find or insert with mp_put_batch()
-	uint64_t hash;
-	const uint8_t *p; // canonical phrase
-	const uint8_t *cand; // candidate blob in a hash table; working space of mp_put_batch()
-	uint32_t len; // in bytes
-	int32_t absent; // 1 if the phrase is new and has been inserted
-	mp_id_t id;
-} mp_put_t;
+#ifdef __cplusplus
+extern "C" {
+#endif
 
 // in parse.c
 void mp_gen_fp0(uint32_t sz, mp_fp_t *f);
@@ -115,5 +131,9 @@ static inline int mp_ceil_log2_u64(uint64_t n)
 {
 	return n <= 1? 0 : 64 - __builtin_clzll(n - 1);
 }
+
+#ifdef __cplusplus
+}
+#endif
 
 #endif
