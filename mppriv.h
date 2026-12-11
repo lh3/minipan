@@ -109,6 +109,9 @@ int32_t mp_zgram_index_label(mp_zgram_t *z);
 int32_t mp_raw_parse_reg(const mp_raw_t *d, const char *s, int64_t *st, int64_t *en, int *rev);
 int32_t mp_zgram_parse_reg(const mp_zgram_t *z, mp_zgram_buf_t *buf, const char *s, int64_t *st, int64_t *en, int *rev);
 
+// in count.c
+uint32_t **mp_count(const mp_raw_t *r);
+
 // auxiliary small functions
 
 static inline uint8_t mp_pn_comp0(uint8_t a)

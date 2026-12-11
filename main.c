@@ -10,6 +10,7 @@ int main_build0(int argc, char *argv[]);
 int main_extract(int argc, char *argv[]);
 int main_merge(int argc, char *argv[]);
 int main_norm(int argc, char *argv[]);
+int main_count(int argc, char *argv[]);
 int main_convert(int argc, char *argv[]);
 int main_stat(int argc, char *argv[]);
 
@@ -36,7 +37,8 @@ int main(int argc, char *argv[])
 	else if (strcmp(argv[1], "extract") == 0 || strcmp(argv[1], "e") == 0) ret = main_extract(argc-1, argv+1);
 	else if (strcmp(argv[1], "merge") == 0 || strcmp(argv[1], "m") == 0) ret = main_merge(argc-1, argv+1);
 	else if (strcmp(argv[1], "norm") == 0 || strcmp(argv[1], "n") == 0) ret = main_norm(argc-1, argv+1);
-	else if (strcmp(argv[1], "convert") == 0 || strcmp(argv[1], "c") == 0) ret = main_convert(argc-1, argv+1);
+	else if (strcmp(argv[1], "convert") == 0) ret = main_convert(argc-1, argv+1);
+	else if (strcmp(argv[1], "count") == 0) ret = main_count(argc-1, argv+1);
 	else if (strcmp(argv[1], "stat") == 0 || strcmp(argv[1], "s") == 0) ret = main_stat(argc-1, argv+1);
 	else if (strcmp(argv[1], "version") == 0) {
 		printf("%s\n", MP_VERSION);
@@ -358,4 +360,30 @@ int main_convert(int argc, char *argv[])
 		mp_raw_destroy(d);
 	}
 	return ret;
+}
+
+int main_count(int argc, char *argv[])
+{
+	ketopt_t o = KETOPT_INIT;
+	int c, n_thread = 1;
+	uint32_t **cnt;
+	mp_raw_t *d;
+	while ((c = ketopt(&o, argc, argv, 1, "t:", 0)) >= 0) {
+		if (c == 't') n_thread = atoi(o.arg);
+	}
+	if (n_thread < 1) n_thread = 1;
+	if (argc - o.ind < 1) {
+		fprintf(stderr, "Usage: minipan %s [options] <idx.mp[zr]>\n", argv[0]);
+		fprintf(stderr, "Options:\n");
+		fprintf(stderr, "  -t INT      number of (de)compression threads [1]\n");
+		return 1;
+	}
+	d = mp_read(argv[o.ind], n_thread);
+	if (d == 0) {
+		fprintf(stderr, "[E::%s] failed to open archive '%s'\n", __func__, argv[o.ind]);
+		return 1;
+	}
+	cnt = mp_count(d); // TODO: free it
+	mp_raw_destroy(d);
+	return 0;
 }

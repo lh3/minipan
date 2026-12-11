@@ -4,7 +4,7 @@ CPPFLAGS=
 LDFLAGS=
 INCLUDES=
 LOBJS=		kommon.o kthread.o bytesmap.o option.o parse.o parse-nt.o rawgram.o format.o zgram.o misc.o \
-			merge.o norm.o build.o
+			merge.o norm.o build.o count.o
 AOBJS=		buildcli.o
 MALLOC_O=	mimalloc.o
 ZLIB=		-lz
@@ -57,9 +57,10 @@ depend:
 # DO NOT DELETE
 
 build.o: mppriv.h minipan.h zgram.h bytesmap.h bpa.h kommon.h
-buildcli.o: mppriv.h minipan.h zgram.h bytesmap.h bpa.h kommon.h ketopt.h kthread.h
-buildcli.o: kseq.h
+buildcli.o: mppriv.h minipan.h zgram.h bytesmap.h bpa.h kommon.h ketopt.h
+buildcli.o: kthread.h kseq.h
 bytesmap.o: bytesmap.h kommon.h
+count.o: mppriv.h minipan.h zgram.h bytesmap.h bpa.h kommon.h
 format.o: mppriv.h minipan.h zgram.h bytesmap.h bpa.h kommon.h
 kommon.o: kommon.h
 kthread.o: kthread.h
