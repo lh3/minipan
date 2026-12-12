@@ -244,7 +244,7 @@ int main_stat(int argc, char *argv[])
 			(unsigned long long)min_len, (double)sum_len / n_phrase, (unsigned long long)max_len);
 	}
 	for (i = 0; i < d->n_str; ++i)
-		printf("SN\t%s\t%lld\n", d->head[i].label, (long long)mp_raw_len(d, i));
+		printf("SN\t%s\t%lld\n", d->head[i].label, (long long)mp_raw_strlen(d, i));
 	mp_raw_destroy(d);
 	return 0;
 }

@@ -45,7 +45,7 @@ void mp_zopt_init(mp_zopt_t *zo);
 
 // in rawgram.c
 int32_t mp_raw_label2idx(const mp_raw_t *d, const char *label);
-int64_t mp_raw_len(const mp_raw_t *d, int32_t str_idx);
+int64_t mp_raw_strlen(const mp_raw_t *d, int32_t str_idx);
 int64_t mp_raw_extract_nt(const mp_raw_t *d, int32_t str_idx, int64_t st, int64_t en, int rev, uint8_t *str); // str[] enough to hold en-st
 
 // in format.c

@@ -178,7 +178,7 @@ void mp_raw_infer_len(mp_raw_t *d) // assuming lvl[].off and lvl[].a are set
  * Extract substrings *
  **********************/
 
-static void mp_raw_extract_nt_recur(const mp_raw_t *d, int32_t l, mp_id_t id1, int64_t st, int64_t en, int rev, uint8_t *str)
+void mp_raw_extract_nt_core(const mp_raw_t *d, int32_t l, mp_id_t id1, int64_t st, int64_t en, int rev, uint8_t *str)
 {
 	const mp_lvlr_t *l0 = &d->lvl[l-1], *l1 = &d->lvl[l];
 	int64_t i, k, is, ie;
@@ -207,7 +207,7 @@ static void mp_raw_extract_nt_recur(const mp_raw_t *d, int32_t l, mp_id_t id1, i
 			if (k + len0 > st) {
 				int64_t st2 = k > st? k : st;
 				int64_t en2 = k + len0 < en? k + len0 : en;
-				mp_raw_extract_nt_recur(d, l - 1, id0, st2 - k, en2 - k, (idr0&1) ^ !!rev, &str[off]);
+				mp_raw_extract_nt_core(d, l - 1, id0, st2 - k, en2 - k, (idr0&1) ^ !!rev, &str[off]);
 				off += en2 - st2;
 				if (k + len0 >= en) break;
 			}
@@ -217,15 +217,9 @@ static void mp_raw_extract_nt_recur(const mp_raw_t *d, int32_t l, mp_id_t id1, i
 	}
 }
 
-int64_t mp_raw_len(const mp_raw_t *d, int32_t i)
+int64_t mp_raw_strlen(const mp_raw_t *d, int32_t i)
 {
-	int32_t l;
-	uint64_t id;
-	if (i < 0 || i >= d->n_str) return -1;
-	l = d->head[i].head & 0xff;
-	id = d->head[i].head >> 9;
-	return l == 1? bpa_get(&d->lvl[1].off, id + 1) - bpa_get(&d->lvl[1].off, id)
-	             : bpa_get(&d->lvl[l].len, id);
+	return i < 0 || i >= d->n_str? -1 : mp_raw_len(d, d->head[i].head&0xff, d->head[i].head>>9);
 }
 
 int32_t mp_raw_label2idx(const mp_raw_t *d, const char *label)
@@ -240,13 +234,13 @@ int64_t mp_raw_extract_nt(const mp_raw_t *d, int32_t str_idx, int64_t st, int64_
 	int64_t len, st1, en1;
 	uint64_t head;
 	if (str_idx < 0 || str_idx >= d->n_str || st >= en) return -1;
-	len = mp_raw_len(d, str_idx);
+	len = mp_raw_strlen(d, str_idx);
 	st = st > 0? st : 0;
 	en = en < len? en : len;
 	st1 = !rev? st : len - en;
 	en1 = !rev? en : len - st;
 	head = d->head[str_idx].head;
-	mp_raw_extract_nt_recur(d, head&0xff, head>>9, st1, en1, (head>>8&1) ^ !!rev, str);
+	mp_raw_extract_nt_core(d, head&0xff, head>>9, st1, en1, (head>>8&1) ^ !!rev, str);
 	return en - st;
 }
 

@@ -48,7 +48,7 @@ int32_t mp_raw_parse_reg(const mp_raw_t *d, const char *s, int64_t *st, int64_t 
 
 	str_idx = mp_raw_label2idx(d, s);
 	if (str_idx >= 0) {
-		*st = 0, *en = mp_raw_len(d, str_idx), *rev = 0;
+		*st = 0, *en = mp_raw_strlen(d, str_idx), *rev = 0;
 		return str_idx;
 	}
 	l_lbl = parse_reg_coords(s, st, en);
@@ -59,7 +59,7 @@ int32_t mp_raw_parse_reg(const mp_raw_t *d, const char *s, int64_t *st, int64_t 
 	str_idx = mp_raw_label2idx(d, buf0);
 	free(buf0);
 	if (str_idx < 0) return -1;
-	clamp_reg(mp_raw_len(d, str_idx), st, en, rev);
+	clamp_reg(mp_raw_strlen(d, str_idx), st, en, rev);
 	return str_idx;
 }
 

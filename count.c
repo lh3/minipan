@@ -107,3 +107,99 @@ bpa_t *mp_count_uniq(const mp_raw_t *r, const mp_set_t *s, int32_t n_thread)
 	free(aux.c);
 	return aux.cnt;
 }
+
+/*****************
+ * Select phrase *
+ *****************/
+
+typedef struct {
+	int32_t n_thread, min_cnt, min_len, max_len;
+	const bpa_t *c;
+	const mp_raw_t *r;
+	mp_phrase_set_t *a;
+} mp_selaux_t;
+
+static void worker_select(void *data, long b, int32_t tid)
+{
+	mp_selaux_t *aux = (mp_selaux_t*)data;
+	const mp_raw_t *r = aux->r;
+	mp_phrase_set_t *a = &aux->a[b];
+	int32_t i;
+	for (i = r->n_lvl - 1; i > 0; --i) {
+		const mp_lvlr_t *l = &r->lvl[i];
+		uint64_t j, n_phrase = l->off.sz - 1;
+		uint64_t blk_sz = (n_phrase + aux->n_thread - 1) / aux->n_thread;
+		uint64_t st = blk_sz * b, en = blk_sz * (b + 1);
+		en = en < n_phrase? en : n_phrase;
+		for (j = st; j < en; ++j) {
+			mp_phrase_t *p;
+			uint64_t len, cnt = bpa_ns_get(&aux->c[i], j);
+			if (cnt < aux->min_cnt) continue;
+			len = bpa_get(&l->len, j);
+			if (len < aux->min_len || len > aux->max_len) continue;
+			if (i > 1) {
+				uint64_t k, st1, en1;
+				st1 = bpa_get(&l->off, j);
+				en1 = bpa_get(&l->off, j + 1);
+				for (k = st1; k < en1; ++k) {
+					uint64_t id = bpa_get(&l->a, k) >> 1, len1, cnt1;
+					len1 = mp_raw_len(r, i - 1, id);
+					if (len1 < aux->min_len || len1 > aux->max_len) continue;
+					cnt1 = bpa_ns_get(&aux->c[i-1], id);
+					if (cnt1 >= cnt) break;
+				}
+				if (k < en1) continue;
+			}
+			kom_grow(mp_phrase_t, a->a, a->n, a->m);
+			p = &a->a[a->n++];
+			p->len = len, p->cnt = cnt;
+			p->head = j << 9 | i;
+			p->str = (char*)htb_chunk_alloc(a->buf, p->len);
+			mp_raw_extract_nt_core(r, i, j, 0, p->len, 0, (uint8_t*)p->str);
+			if (r->at == MP_AT_NT) {
+				uint64_t k;
+				for (k = 0; k < len; ++k)
+					p->str[k] = "ACGTN"[(uint8_t)p->str[k]];
+			}
+		}
+	}
+}
+
+mp_phrase_set_t *mp_uniq_seq(const mp_raw_t *r, const mp_set_t *s, int32_t n_thread, int32_t min_cnt, int32_t min_len, int32_t max_len)
+{
+	mp_selaux_t aux;
+	int32_t i;
+	mp_phrase_set_t *ps;
+	bpa_t *c;
+
+	aux.n_thread = n_thread, aux.min_cnt = min_cnt, aux.min_len = min_len, aux.max_len = max_len;
+	aux.r = r;
+	aux.c = c = mp_count_uniq(r, s, n_thread);
+	aux.a = kom_calloc(mp_phrase_set_t, n_thread);
+	for (i = 0; i < n_thread; ++i)
+		aux.a[i].buf = htb_chunk_init(18);
+
+	kt_for(n_thread, worker_select, &aux, n_thread);
+	for (i = 1; i < r->n_lvl; ++i) free(c[i].a);
+	free(c);
+
+	ps = kom_calloc(mp_phrase_set_t, 1);
+	ps->buf = htb_chunk_init(20);
+	for (i = 0; i < n_thread; ++i)
+		ps->m += aux.a[i].n;
+	ps->a = kom_calloc(mp_phrase_t, ps->m);
+	for (i = 0; i < n_thread; ++i) {
+		uint64_t j;
+		for (j = 0; j < aux.a[i].n; ++j) {
+			mp_phrase_t *q = &aux.a[i].a[j];
+			mp_phrase_t *p = &ps->a[ps->n++];
+			*p = *q;
+			p->str = (char*)htb_chunk_alloc(ps->buf, p->len);
+			memcpy(p->str, q->str, p->len);
+		}
+		free(aux.a[i].a);
+		htb_chunk_destroy(aux.a[i].buf);
+	}
+	free(aux.a);
+	return ps;
+}

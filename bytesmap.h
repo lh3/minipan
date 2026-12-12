@@ -45,6 +45,7 @@ extern "C" {
 htb_chunk_t *htb_chunk_init(uint32_t chunk_bit);
 void htb_chunk_destroy(htb_chunk_t *ch);
 uint64_t htb_chunk_alloc_offset(htb_chunk_t *ch, uint32_t size);
+uint8_t *htb_chunk_alloc(htb_chunk_t *ch, uint32_t size);
 
 htb_map_t *htb_init(int sub_bits, int chunk_bits);
 void htb_destroy(htb_map_t *h);

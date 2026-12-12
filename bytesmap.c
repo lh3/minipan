@@ -49,6 +49,11 @@ uint64_t htb_chunk_alloc_offset(htb_chunk_t *ch, uint32_t size)
 	}
 }
 
+uint8_t *htb_chunk_alloc(htb_chunk_t *ch, uint32_t size)
+{
+	return htb_chunk_offset2ptr(ch, htb_chunk_alloc_offset(ch, size));
+}
+
 /******************
  * Sub hash table *
  ******************/

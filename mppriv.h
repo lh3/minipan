@@ -6,9 +6,9 @@
 #include "bytesmap.h"
 #include "bpa.h"
 
-/******************************************
- * Data structures for building a grammar *
- ******************************************/
+/************************
+ * Grammar construction *
+ ************************/
 
 typedef struct { // buffer used for grammar building
 	int64_t m_buf;
@@ -71,6 +71,18 @@ struct mp_raw_s {
 	void *h; // hash table for string label query
 };
 
+typedef struct {
+	uint64_t head;
+	uint32_t len, cnt;
+	char *str; // *not* NULL-terminated
+} mp_phrase_t;
+
+typedef struct {
+	uint64_t n, m;
+	mp_phrase_t *a;
+	htb_chunk_t *buf;
+} mp_phrase_set_t;
+
 /*********************
  * Private functions *
  *********************/
@@ -94,6 +106,7 @@ void mp_raw_infer_len(mp_raw_t *d); // assuming lvl[].off and lvl[].a are set
 int32_t mp_raw_index_label(mp_raw_t *d);
 void mp_raw_destroy(mp_raw_t *d);
 void mp_raw_reorder_label(mp_raw_t *d, char **label);
+void mp_raw_extract_nt_core(const mp_raw_t *d, int32_t l, mp_id_t id1, int64_t st, int64_t en, int rev, uint8_t *str);
 
 void *mp_strmap_init(void);
 void mp_strmap_destroy(void *h);
@@ -132,6 +145,17 @@ static inline uint8_t mp_pn_comp0(uint8_t a)
 	return a < 4? 3 - a : a;
 }
 
+static inline int mp_ceil_log2_u64(uint64_t n)
+{
+	return n <= 1? 0 : 64 - __builtin_clzll(n - 1);
+}
+
+static inline uint64_t mp_raw_len(const mp_raw_t *d, int32_t l, uint64_t id)
+{
+	return l == 1? bpa_get(&d->lvl[1].off, id + 1) - bpa_get(&d->lvl[1].off, id)
+	             : bpa_get(&d->lvl[l].len, id);
+}
+
 #define MP_H1_PREFETCH_MIN 4096 // a smaller mp_lvlb_t::h1 is not prefetched
 
 // Fill an entry for mp_put_batch() and prefetch the bucket that will be looked at first
@@ -141,11 +165,6 @@ static inline void mp_put_prep(const mp_lvlb_t *l, mp_put_t *q, uint32_t len, co
 	q->id = (mp_id_t)-1, q->absent = 0;
 	if (l->h0) htb_prefetch_bucket(l->h0, hash);
 	else if (l->h1->count >= MP_H1_PREFETCH_MIN) htb_prefetch_bucket(l->h1, hash);
-}
-
-static inline int mp_ceil_log2_u64(uint64_t n)
-{
-	return n <= 1? 0 : 64 - __builtin_clzll(n - 1);
 }
 
 #ifdef __cplusplus
