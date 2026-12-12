@@ -60,7 +60,7 @@ build.o: mppriv.h minipan.h zgram.h bytesmap.h bpa.h kommon.h
 buildcli.o: mppriv.h minipan.h zgram.h bytesmap.h bpa.h kommon.h ketopt.h
 buildcli.o: kthread.h kseq.h
 bytesmap.o: bytesmap.h kommon.h
-count.o: mppriv.h minipan.h zgram.h bytesmap.h bpa.h kommon.h
+count.o: mppriv.h minipan.h zgram.h bytesmap.h bpa.h kommon.h kthread.h
 format.o: mppriv.h minipan.h zgram.h bytesmap.h bpa.h kommon.h
 kommon.o: kommon.h
 kthread.o: kthread.h
