@@ -123,6 +123,7 @@ void mp_set_destroy(mp_set_t *s);
 
 // in count.c
 bpa_t *mp_count(const mp_raw_t *r, int32_t bit, const mp_set_t *s, int32_t sid);
+bpa_t *mp_count_uniq(const mp_raw_t *r, const mp_set_t *s, int32_t n_thread);
 
 // auxiliary small functions
 
