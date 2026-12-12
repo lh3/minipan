@@ -3,6 +3,10 @@
 #include "mppriv.h"
 #include "kommon.h"
 
+/************************
+ * Parse region strings *
+ ************************/
+
 static int32_t parse_reg_coords(const char *s, int64_t *st, int64_t *en)
 {
 	int32_t i, k, n_hyphen = 0, i_hyphen = -1;
@@ -84,4 +88,72 @@ int32_t mp_zgram_parse_reg(const mp_zgram_t *z, mp_zgram_buf_t *buf, const char 
 	if (len < 0) return -2;
 	clamp_reg(len, st, en, rev);
 	return str_idx;
+}
+
+/**************
+ * String set *
+ **************/
+
+static int32_t mp_set_parse_name(const char *s, int32_t delim)
+{
+	int32_t i;
+	for (i = strlen(s) - 1; i >= 0; ++i)
+		if (s[i] == delim) break;
+	return i > 0? i : 0; // not distringuishing "chr1" vs "#chr1"
+}
+
+mp_set_t *mp_set_init(int32_t n_str, const mp_strhead_t *head)
+{
+	int32_t i, m_buf = 0, m_set = 0, *ns;
+	char *buf = 0;
+	mp_set_t *s;
+
+	s = kom_calloc(mp_set_t, 1);
+	s->n_str = n_str;
+	s->sid = kom_malloc(int32_t, s->n_str);
+	s->h = mp_strmap_init();
+
+	// populate s->sid[]
+	for (i = 0; i < s->n_str; ++i) {
+		int32_t k, absent, plen = mp_set_parse_name(head[i].label, '#');
+		kom_grow(char, buf, plen + 1, m_buf);
+		memcpy(buf, head[i].label, plen);
+		buf[plen] = 0;
+		k = mp_strmap_get(s->h, buf);
+		if (k < 0) {
+			kom_grow(char*, s->name, s->n_set, m_set);
+			s->name[s->n_set] = kom_strdup(buf);
+			mp_strmap_put(s->h, s->name[s->n_set], s->n_set, &absent);
+			k = s->n_set++;
+		}
+		s->sid[i] = k;
+	}
+	free(buf);
+
+	// group by sid and populate s->off[] and s->a[]
+	ns = kom_calloc(int32_t, s->n_set);
+	for (i = 0; i < s->n_str; ++i)
+		++ns[s->sid[i]];
+	s->off = kom_malloc(int32_t, s->n_set + 1);
+	for (i = 0, s->off[0] = 0; i < s->n_set; ++i) // accumulative count
+		s->off[i + 1] = s->off[i] + ns[i];
+	memset(ns, 0, sizeof(int32_t) * s->n_set);
+	s->a = kom_malloc(int32_t, s->n_str);
+	for (i = 0; i < s->n_str; ++i) {
+		int32_t sid = s->sid[i];
+		s->a[s->off[sid] + ns[sid]] = i;
+		++ns[sid];
+	}
+	free(ns);
+	return s;
+}
+
+void mp_set_destroy(mp_set_t *s)
+{
+	int32_t i;
+	free(s->sid); free(s->off); free(s->a);
+	for (i = 0; i < s->n_set; ++i) free(s->name[i]);
+	free(s->name);
+	mp_strmap_destroy(s->h);
+	free(s);
 }

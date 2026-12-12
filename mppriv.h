@@ -47,6 +47,15 @@ struct mp_build_s {
  ***************/
 
 typedef struct {
+	int32_t n_set, n_str;
+	int32_t *sid; // of length n_str
+	int32_t *off; // of length n_set + 1;
+	int32_t *a; // of length n_str; [off[i], off[i+1]) gives str_id in set i
+	char **name; // set name
+	void *h; // name => set_id
+} mp_set_t;
+
+typedef struct {
 	bpa_t off;
 	bpa_t a;
 	bpa_t len;
@@ -111,6 +120,10 @@ int32_t mp_zgram_parse_reg(const mp_zgram_t *z, mp_zgram_buf_t *buf, const char 
 
 // in count.c
 uint32_t **mp_count(const mp_raw_t *r);
+
+// in set.c
+mp_set_t *mp_set_init(int32_t n_str, const mp_strhead_t *head);
+void mp_set_destroy(mp_set_t *s);
 
 // auxiliary small functions
 

@@ -6,7 +6,6 @@
 #include "ketopt.h"
 
 int main_build(int argc, char *argv[]);
-int main_build0(int argc, char *argv[]);
 int main_extract(int argc, char *argv[]);
 int main_merge(int argc, char *argv[]);
 int main_count(int argc, char *argv[]);
