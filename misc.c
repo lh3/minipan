@@ -97,7 +97,7 @@ int32_t mp_zgram_parse_reg(const mp_zgram_t *z, mp_zgram_buf_t *buf, const char 
 static int32_t mp_set_parse_name(const char *s, int32_t delim)
 {
 	int32_t i;
-	for (i = strlen(s) - 1; i >= 0; ++i)
+	for (i = strlen(s) - 1; i >= 0; --i)
 		if (s[i] == delim) break;
 	return i > 0? i : 0; // not distringuishing "chr1" vs "#chr1"
 }
@@ -137,7 +137,7 @@ mp_set_t *mp_set_init(int32_t n_str, const mp_strhead_t *head)
 	s->off = kom_malloc(int32_t, s->n_set + 1);
 	for (i = 0, s->off[0] = 0; i < s->n_set; ++i) // accumulative count
 		s->off[i + 1] = s->off[i] + ns[i];
-	memset(ns, 0, sizeof(int32_t) * s->n_set);
+	if (s->n_set > 0) memset(ns, 0, sizeof(int32_t) * s->n_set);
 	s->a = kom_malloc(int32_t, s->n_str);
 	for (i = 0; i < s->n_str; ++i) {
 		int32_t sid = s->sid[i];

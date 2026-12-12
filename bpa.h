@@ -45,10 +45,17 @@ static inline uint64_t bpa_ns_get(const bpa_t *b, uint64_t i) // ns = no-split; 
 	return b->a[k>>6] >> (k&0x3f) & b->mask;
 }
 
-static inline void bpa_ns_inc(const bpa_t *b, uint64_t i)
+static inline void bpa_ns_inc(bpa_t *b, uint64_t i)
 {
 	uint64_t k = i * b->b, j = k>>6, l = k&0x3f;
 	b->a[j] += (uint64_t)((b->a[j] >> l & b->mask) < b->mask) << l;
+}
+
+static inline void bpa_ns_add(bpa_t *b, uint64_t i, uint64_t x)
+{
+	uint64_t k = i * b->b, j = k>>6, l = k&0x3f;
+	uint64_t d = b->mask - (b->a[j] >> l & b->mask);
+	b->a[j] += (x < d? x : d) << l;
 }
 
 #endif

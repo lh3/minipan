@@ -338,7 +338,7 @@ int main_count(int argc, char *argv[])
 {
 	ketopt_t o = KETOPT_INIT;
 	int c, n_thread = 1;
-	uint32_t **cnt;
+	bpa_t *cnt;
 	mp_raw_t *d;
 	while ((c = ketopt(&o, argc, argv, 1, "t:", 0)) >= 0) {
 		if (c == 't') n_thread = atoi(o.arg);
@@ -355,7 +355,7 @@ int main_count(int argc, char *argv[])
 		fprintf(stderr, "[E::%s] failed to open archive '%s'\n", __func__, argv[o.ind]);
 		return 1;
 	}
-	cnt = mp_count(d); // TODO: free it
+	cnt = mp_count(d, 32, 0, -1); // TODO: free it
 	mp_raw_destroy(d);
 	return 0;
 }

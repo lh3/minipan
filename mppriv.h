@@ -118,12 +118,11 @@ int32_t mp_zgram_index_label(mp_zgram_t *z);
 int32_t mp_raw_parse_reg(const mp_raw_t *d, const char *s, int64_t *st, int64_t *en, int *rev);
 int32_t mp_zgram_parse_reg(const mp_zgram_t *z, mp_zgram_buf_t *buf, const char *s, int64_t *st, int64_t *en, int *rev);
 
-// in count.c
-uint32_t **mp_count(const mp_raw_t *r);
-
-// in set.c
 mp_set_t *mp_set_init(int32_t n_str, const mp_strhead_t *head);
 void mp_set_destroy(mp_set_t *s);
+
+// in count.c
+bpa_t *mp_count(const mp_raw_t *r, int32_t bit, const mp_set_t *s, int32_t sid);
 
 // auxiliary small functions
 
