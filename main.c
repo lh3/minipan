@@ -8,7 +8,7 @@
 int main_build(int argc, char *argv[]);
 int main_extract(int argc, char *argv[]);
 int main_merge(int argc, char *argv[]);
-int main_count(int argc, char *argv[]);
+int main_uniq(int argc, char *argv[]);
 int main_convert(int argc, char *argv[]);
 int main_stat(int argc, char *argv[]);
 
@@ -19,8 +19,9 @@ static int usage(FILE *fp, int is_long)
 	fprintf(fp, "  build      build archive\n");
 	fprintf(fp, "  merge      merge archives\n");
 	fprintf(fp, "  convert    convert or normalize an archive\n");
-	fprintf(fp, "  extract    extract a subsequence\n");
 	fprintf(fp, "  stat       print archive statistics\n");
+	fprintf(fp, "  extract    extract a subsequence\n");
+	fprintf(fp, "  uniq       extract phrases unique in most string sets\n");
 	fprintf(fp, "  version    print the version number\n");
 	return fp == stdout? 0 : 1;
 }
@@ -34,7 +35,7 @@ int main(int argc, char *argv[])
 	else if (strcmp(argv[1], "extract") == 0 || strcmp(argv[1], "e") == 0) ret = main_extract(argc-1, argv+1);
 	else if (strcmp(argv[1], "merge") == 0 || strcmp(argv[1], "m") == 0) ret = main_merge(argc-1, argv+1);
 	else if (strcmp(argv[1], "convert") == 0) ret = main_convert(argc-1, argv+1);
-	else if (strcmp(argv[1], "count") == 0) ret = main_count(argc-1, argv+1);
+	else if (strcmp(argv[1], "uniq") == 0) ret = main_uniq(argc-1, argv+1);
 	else if (strcmp(argv[1], "stat") == 0 || strcmp(argv[1], "s") == 0) ret = main_stat(argc-1, argv+1);
 	else if (strcmp(argv[1], "version") == 0) {
 		printf("%s\n", MP_VERSION);
@@ -334,12 +335,18 @@ int main_convert(int argc, char *argv[])
 	return ret;
 }
 
-int main_count(int argc, char *argv[])
+int main_uniq(int argc, char *argv[])
 {
 	ketopt_t o = KETOPT_INIT;
-	int c, n_thread = 1;
-	bpa_t *cnt;
+	int32_t c, n_thread = 1;
+	int32_t min_len = 31, max_len = 301, min_cnt;
+	double off_frac = 0.02;
+	uint64_t i;
 	mp_raw_t *d;
+	mp_phrase_set_t *ps;
+	mp_set_t *ss;
+	kstring_t out = {0,0,0};
+
 	while ((c = ketopt(&o, argc, argv, 1, "t:", 0)) >= 0) {
 		if (c == 't') n_thread = atoi(o.arg);
 	}
@@ -347,15 +354,30 @@ int main_count(int argc, char *argv[])
 	if (argc - o.ind < 1) {
 		fprintf(stderr, "Usage: minipan %s [options] <idx.mp[zr]>\n", argv[0]);
 		fprintf(stderr, "Options:\n");
-		fprintf(stderr, "  -t INT      number of (de)compression threads [1]\n");
+		fprintf(stderr, "  -t INT      number of threads [1]\n");
 		return 1;
 	}
+
 	d = mp_read(argv[o.ind], n_thread);
 	if (d == 0) {
 		fprintf(stderr, "[E::%s] failed to open archive '%s'\n", __func__, argv[o.ind]);
 		return 1;
 	}
-	cnt = mp_count(d, 32, 0, -1); // TODO: free it
+
+	ss = mp_set_init(d->n_str, d->head);
+	min_cnt = (int32_t)(ss->n_set * (1.0 - off_frac) + .499);
+	ps = mp_uniq_seq(d, ss, n_thread, min_cnt, min_len, max_len);
+	for (i = 0; i < ps->n; ++i) {
+		mp_phrase_t *p = &ps->a[i];
+		out.l = 0;
+		kom_sprintf_lite(&out, "%d\t%ld\t%d\t%d\t", p->head&0xff, p->head>>9, p->cnt, p->len);
+		fwrite(out.s, 1, out.l, stdout);
+		fwrite(p->str, 1, p->len, stdout);
+		fputc('\n', stdout);
+	}
+	free(out.s);
+	htb_chunk_destroy(ps->buf);
+	free(ps->a); free(ps);
 	mp_raw_destroy(d);
 	return 0;
 }
