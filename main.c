@@ -366,11 +366,12 @@ int main_uniq(int argc, char *argv[])
 
 	ss = mp_set_init(d->n_str, d->head);
 	min_cnt = (int32_t)(ss->n_set * (1.0 - off_frac) + .499);
+	if (min_cnt < 1) min_cnt = 1;
 	ps = mp_uniq_seq(d, ss, n_thread, min_cnt, min_len, max_len);
 	for (i = 0; i < ps->n; ++i) {
 		mp_phrase_t *p = &ps->a[i];
 		out.l = 0;
-		kom_sprintf_lite(&out, "%d\t%ld\t%d\t%d\t", p->head&0xff, p->head>>9, p->cnt, p->len);
+		kom_sprintf_lite(&out, "%d\t%ld\t%u\t%u\t", (int)(p->head&0xff), (long)(p->head>>9), p->cnt, p->len);
 		fwrite(out.s, 1, out.l, stdout);
 		fwrite(p->str, 1, p->len, stdout);
 		fputc('\n', stdout);
@@ -378,6 +379,7 @@ int main_uniq(int argc, char *argv[])
 	free(out.s);
 	htb_chunk_destroy(ps->buf);
 	free(ps->a); free(ps);
+	mp_set_destroy(ss);
 	mp_raw_destroy(d);
 	return 0;
 }

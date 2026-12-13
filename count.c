@@ -135,7 +135,7 @@ static void worker_select(void *data, long b, int32_t tid)
 			mp_phrase_t *p;
 			uint64_t len, cnt = bpa_ns_get(&aux->c[i], j);
 			if (cnt < aux->min_cnt) continue;
-			len = bpa_get(&l->len, j);
+			len = mp_raw_len(r, i, j);
 			if (len < aux->min_len || len > aux->max_len) continue;
 			if (i > 1) {
 				uint64_t k, st1, en1;
@@ -144,7 +144,7 @@ static void worker_select(void *data, long b, int32_t tid)
 				for (k = st1; k < en1; ++k) {
 					uint64_t id = bpa_get(&l->a, k) >> 1, len1, cnt1;
 					len1 = mp_raw_len(r, i - 1, id);
-					if (len1 < aux->min_len || len1 > aux->max_len) continue;
+					if (len1 < aux->min_len) continue;
 					cnt1 = bpa_ns_get(&aux->c[i-1], id);
 					if (cnt1 >= cnt) break;
 				}
@@ -172,6 +172,7 @@ mp_phrase_set_t *mp_uniq_seq(const mp_raw_t *r, const mp_set_t *s, int32_t n_thr
 	mp_phrase_set_t *ps;
 	bpa_t *c;
 
+	if (n_thread < 1) n_thread = 1;
 	aux.n_thread = n_thread, aux.min_cnt = min_cnt, aux.min_len = min_len, aux.max_len = max_len;
 	aux.r = r;
 	aux.c = c = mp_count_uniq(r, s, n_thread);
