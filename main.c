@@ -339,7 +339,7 @@ int main_uniq(int argc, char *argv[])
 {
 	ketopt_t o = KETOPT_INIT;
 	int32_t c, n_thread = 1;
-	int32_t min_len = 31, max_len = 301, min_cnt;
+	int32_t min_len = 31, max_len = 101, min_cnt;
 	double off_frac = 0.02;
 	uint64_t i;
 	mp_raw_t *d;
@@ -347,14 +347,20 @@ int main_uniq(int argc, char *argv[])
 	mp_set_t *ss;
 	kstring_t out = {0,0,0};
 
-	while ((c = ketopt(&o, argc, argv, 1, "t:", 0)) >= 0) {
+	while ((c = ketopt(&o, argc, argv, 1, "t:l:L:f:", 0)) >= 0) {
 		if (c == 't') n_thread = atoi(o.arg);
+		else if (c == 'l') min_len = atoi(o.arg);
+		else if (c == 'L') max_len = atoi(o.arg);
+		else if (c == 'f') off_frac = atof(o.arg);
 	}
 	if (n_thread < 1) n_thread = 1;
 	if (argc - o.ind < 1) {
 		fprintf(stderr, "Usage: minipan %s [options] <idx.mp[zr]>\n", argv[0]);
 		fprintf(stderr, "Options:\n");
 		fprintf(stderr, "  -t INT      number of threads [1]\n");
+		fprintf(stderr, "  -l INT      min phrase [%d]\n", min_len);
+		fprintf(stderr, "  -L INT      max phrase [%d]\n", max_len);
+		fprintf(stderr, "  -f FLOAT    non-unique in FLOAT fraction of string sets [%g]\n", off_frac);
 		return 1;
 	}
 

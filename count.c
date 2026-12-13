@@ -1,4 +1,5 @@
 #include <assert.h>
+#include <stdio.h>
 #include "mppriv.h"
 #include "kommon.h"
 #include "kthread.h"
@@ -103,6 +104,8 @@ bpa_t *mp_count_uniq(const mp_raw_t *r, const mp_set_t *s, int32_t n_thread)
 				free(aux.c[j][k].a);
 			free(aux.c[j]);
 		}
+		if (kom_verbose >= 3)
+			fprintf(stderr, "[M::%s::%.3f*%.2f] processed %d string sets\n", __func__, kom_realtime(), kom_percent_cpu(), aux.n);
 	}
 	free(aux.c);
 	return aux.cnt;
