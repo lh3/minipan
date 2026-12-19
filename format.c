@@ -9,31 +9,67 @@
 #define MP_RAW_MAGIC "MPR\1"
 #define MP_ZGRAM_MAGIC "MPZ\1"
 
-int32_t mp_raw_write(const char *fn, const mp_raw_t *d)
+/*******************
+ * Shared routines *
+ *******************/
+
+static void mp_write_hdr(FILE *fp, const char *magic, mp_alphabet_t at, int64_t l_labels, const char *labels, uint32_t n_str, const mp_strhead_t *head, uint32_t n_lvl)
 {
-	FILE *fp;
-	int32_t i, at, ret = 0;
+	int32_t at_int;
+	uint32_t i;
 	uint8_t tab[256], zero[8];
-	uint64_t l_labels8, z = 0;
-	fp = fn && strcmp(fn, "-")? fopen(fn, "wb") : stdout;
-	if (fp == 0) return -1;
-	at = (int32_t)d->at;
+	int64_t l_labels8, z = 0;
+	at_int = (int32_t)at;
 	memset(tab, 0, 256);
 	memset(zero, 0, 8);
-	l_labels8 = (d->l_labels + 7) / 8 * 8;
-	fwrite(MP_RAW_MAGIC, 1, 4, fp);
-	fwrite(&at, 4, 1, fp);
+	l_labels8 = (l_labels + 7) / 8 * 8;
+	fwrite(magic, 1, 4, fp);
+	fwrite(&at_int, 4, 1, fp);
 	z = 1ULL<<8 | sizeof(mp_fp_t); // 1 for XXH3_64bits
 	fwrite(&z, 8, 1, fp);
 	fwrite(&l_labels8, 8, 1, fp);
-	fwrite(&d->n_str, 4, 1, fp);
-	fwrite(&d->n_lvl, 4, 1, fp);
+	fwrite(&n_str, 4, 1, fp);
+	fwrite(&n_lvl, 4, 1, fp);
 	fwrite(tab, 1, 256, fp); // placeholder
-	fwrite(d->labels, 1, d->l_labels, fp);
-	if (l_labels8 > d->l_labels) // make sure 8-byte aligned
-		fwrite(zero, 1, l_labels8 - d->l_labels, fp);
-	for (i = 0; i < d->n_str; ++i)
-		fwrite(&d->head[i].head, 1, 8, fp);
+	if (l_labels > 0) fwrite(labels, 1, l_labels, fp);
+	if (l_labels8 > l_labels) // make sure 8-byte aligned
+		fwrite(zero, 1, l_labels8 - l_labels, fp);
+	for (i = 0; i < n_str; ++i)
+		fwrite(&head[i].head, 1, 8, fp);
+}
+
+static mp_strhead_t *mp_read_head(FILE *fp, uint32_t n_str, int64_t l_labels, const char *labels)
+{
+	const char *p;
+	uint32_t i;
+	mp_strhead_t *head;
+	if (l_labels > 0 && labels[l_labels - 1] != 0) return 0;
+	head = kom_calloc(mp_strhead_t, n_str);
+	for (i = 0, p = labels; i < n_str; ++i) {
+		if (p >= labels + l_labels) goto fail_read_head;
+		if (fread(&head[i].head, 8, 1, fp) != 1) goto fail_read_head;
+		head[i].label = (char*)p;
+		p += strlen(p) + 1;
+	}
+	if (p - labels > l_labels) goto fail_read_head;
+	return head;
+
+fail_read_head:
+	free(head);
+	return 0;
+}
+
+/***************
+ * Raw grammar *
+ ***************/
+
+int32_t mp_raw_write(const char *fn, const mp_raw_t *d)
+{
+	FILE *fp;
+	int32_t i, ret = 0;
+	fp = fn && strcmp(fn, "-")? fopen(fn, "wb") : stdout;
+	if (fp == 0) return -1;
+	mp_write_hdr(fp, MP_RAW_MAGIC, d->at, d->l_labels, d->labels, d->n_str, d->head, d->n_lvl);
 	for (i = 1; i < d->n_lvl; ++i) {
 		const mp_lvlr_t *l = &d->lvl[i];
 		uint64_t x = (uint64_t)l->off.sz<<8 | l->off.b;
@@ -63,7 +99,6 @@ static mp_raw_t *mp_raw_read_body(FILE *fp)
 	mp_raw_t *d;
 	int32_t i, at;
 	uint8_t tab[256];
-	char *p;
 	uint64_t z;
 	if (fread(&at, 4, 1, fp) != 1 || fread(&z, 8, 1, fp) != 1) return 0;
 	if (z != (1ULL<<8|sizeof(mp_fp_t))) return 0;
@@ -74,14 +109,10 @@ static mp_raw_t *mp_raw_read_body(FILE *fp)
 	if (fread(tab, 1, 256, fp) != 256) goto fail_raw; // placeholder
 	d->labels = kom_calloc(char, d->l_labels);
 	if (d->l_labels > 0 && fread(d->labels, 1, d->l_labels, fp) != (size_t)d->l_labels) goto fail_raw;
-	d->head = kom_calloc(mp_strhead_t, d->n_str);
-	for (i = 0, p = d->labels; i < (int32_t)d->n_str; ++i) {
-		if (p >= d->labels + d->l_labels) goto fail_raw;
-		if (fread(&d->head[i].head, 8, 1, fp) != 1) goto fail_raw;
-		d->head[i].label = p;
-		p += strlen(p) + 1;
+	if (d->n_str > 0) {
+		d->head = mp_read_head(fp, d->n_str, d->l_labels, d->labels);
+		if (d->head == 0) goto fail_raw;
 	}
-	if (p - d->labels > d->l_labels) goto fail_raw;
 	for (i = 1; i < (int32_t)d->n_lvl; ++i) {
 		mp_lvlr_t *l = &d->lvl[i];
 		uint64_t x, y, w;
@@ -121,6 +152,10 @@ mp_raw_t *mp_raw_read(const char *fn)
 	if (fp != stdin) fclose(fp);
 	return d;
 }
+
+/**********************
+ * Compressed grammar *
+ **********************/
 
 static void zg_write_arr(FILE *fp, const mp_zarr_t *za)
 {
@@ -184,29 +219,10 @@ int32_t mp_zgram_write(const char *fn, const mp_zgram_t *z)
 {
 	FILE *fp;
 	uint32_t i;
-	int32_t at, ret = 0;
-	uint8_t tab[256], zero[8];
-	uint64_t l_labels8, zhdr;
-
+	int32_t ret = 0;
 	fp = fn && strcmp(fn, "-")? fopen(fn, "wb") : stdout;
 	if (fp == 0) return -1;
-	at = (int32_t)z->at;
-	memset(tab, 0, 256);
-	memset(zero, 0, 8);
-	l_labels8 = (z->l_labels + 7) / 8 * 8;
-	zhdr = 1ULL << 8 | sizeof(mp_fp_t); // 1 for XXH3_64bits
-	fwrite(MP_ZGRAM_MAGIC, 1, 4, fp);
-	fwrite(&at, 4, 1, fp);
-	fwrite(&zhdr, 8, 1, fp);
-	fwrite(&l_labels8, 8, 1, fp);
-	fwrite(&z->n_str, 4, 1, fp);
-	fwrite(&z->n_lvl, 4, 1, fp);
-	fwrite(tab, 1, 256, fp);
-	if (z->l_labels > 0) fwrite(z->labels, 1, z->l_labels, fp);
-	if (l_labels8 > (uint64_t)z->l_labels)
-		fwrite(zero, 1, l_labels8 - z->l_labels, fp);
-	for (i = 0; i < z->n_str; ++i)
-		fwrite(&z->head[i].head, 8, 1, fp);
+	mp_write_hdr(fp, MP_ZGRAM_MAGIC, z->at, z->l_labels, z->labels, z->n_str, z->head, z->n_lvl);
 	for (i = 1; i < z->n_lvl; ++i) {
 		zg_write_arr(fp, &z->lvl[i].off);
 		zg_write_arr(fp, &z->lvl[i].a);
@@ -228,7 +244,6 @@ static mp_zgram_t *mp_zgram_read_body(FILE *fp)
 	int32_t at;
 	uint8_t tab[256];
 	uint64_t zhdr;
-	char *p;
 
 	if (fread(&at, 4, 1, fp) != 1 || fread(&zhdr, 8, 1, fp) != 1) return 0;
 	if (zhdr != (1ULL << 8 | sizeof(mp_fp_t))) return 0;
@@ -238,22 +253,18 @@ static mp_zgram_t *mp_zgram_read_body(FILE *fp)
 	    fread(&z->n_str, 4, 1, fp) != 1 ||
 	    fread(&z->n_lvl, 4, 1, fp) != 1 ||
 	    z->n_lvl > MP_LVL_MAX ||
-	    fread(tab, 1, 256, fp) != 256) {
+	    fread(tab, 1, 256, fp) != 256)
+	{
 		z->n_lvl = 0;
 		goto fail_zgram;
 	}
 	if (z->l_labels < 0) goto fail_zgram;
 	z->labels = kom_calloc(char, z->l_labels > 0? z->l_labels : 1);
 	if (z->l_labels > 0 && fread(z->labels, 1, z->l_labels, fp) != (size_t)z->l_labels) goto fail_zgram;
-	if (z->l_labels > 0 && z->labels[z->l_labels - 1] != 0) goto fail_zgram;
-	z->head = kom_calloc(mp_strhead_t, z->n_str);
-	for (i = 0, p = z->labels; i < z->n_str; ++i) {
-		if (p >= z->labels + z->l_labels) goto fail_zgram;
-		if (fread(&z->head[i].head, 8, 1, fp) != 1) goto fail_zgram;
-		z->head[i].label = p;
-		p += strlen(p) + 1;
+	if (z->n_str > 0) {
+		z->head = mp_read_head(fp, z->n_str, z->l_labels, z->labels);
+		if (z->head == 0) goto fail_zgram;
 	}
-	if (p - z->labels > z->l_labels) goto fail_zgram;
 	for (i = 1; i < z->n_lvl; ++i) {
 		if (zg_read_arr(fp, &z->lvl[i].off) < 0 ||
 		    zg_read_arr(fp, &z->lvl[i].a)   < 0 ||
