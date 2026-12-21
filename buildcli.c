@@ -2,7 +2,7 @@
 #include <stdlib.h>
 #include <stdio.h>
 #include <assert.h>
-#include <zlib.h>
+#include "minigz.h"
 #include "mppriv.h"
 #include "kommon.h"
 #include "ketopt.h"

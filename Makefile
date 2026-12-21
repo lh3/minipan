@@ -5,9 +5,8 @@ LDFLAGS=
 INCLUDES=
 LOBJS=		kommon.o kthread.o bytesmap.o option.o parse.o parse-nt.o rawgram.o format.o zgram.o misc.o \
 			merge.o norm.o build.o count.o
-AOBJS=		buildcli.o
+AOBJS=		minigz.o buildcli.o
 MALLOC_O=	mimalloc.o
-LIBZ=		-lz
 LIBZSTD=	-lzstd
 PROG=		minipan
 LIBS=		-lpthread -lm
@@ -20,10 +19,6 @@ endif
 
 ifeq ($(mimalloc),0)
 	MALLOC_O=
-endif
-
-ifneq ($(libz),)
-	override LIBZ=$(libz)
 endif
 
 ifneq ($(zstd),)
@@ -46,7 +41,7 @@ libminipan.a:$(LOBJS)
 		$(AR) -csru $@ $(LOBJS)
 
 minipan:libminipan.a $(MALLOC_O) $(AOBJS) main.o
-		$(CC) $(CFLAGS) $(LDFLAGS) $(MALLOC_O) $(AOBJS) main.o -o $@ -L. -lminipan $(LIBZ) $(LIBZSTD) $(LIBS)
+		$(CC) $(CFLAGS) $(LDFLAGS) $(MALLOC_O) $(AOBJS) main.o -o $@ -L. -lminipan $(LIBZSTD) $(LIBS)
 
 clean:
 		rm -fr *.o a.out $(PROG) *~ *.a *.dSYM
@@ -57,8 +52,8 @@ depend:
 # DO NOT DELETE
 
 build.o: mppriv.h minipan.h zgram.h bytesmap.h bpa.h kommon.h
-buildcli.o: mppriv.h minipan.h zgram.h bytesmap.h bpa.h kommon.h ketopt.h
-buildcli.o: kthread.h kseq.h
+buildcli.o: minigz.h mppriv.h minipan.h zgram.h bytesmap.h bpa.h kommon.h
+buildcli.o: ketopt.h kthread.h kseq.h
 bytesmap.o: bytesmap.h kommon.h
 count.o: mppriv.h minipan.h zgram.h bytesmap.h bpa.h kommon.h kthread.h
 format.o: mppriv.h minipan.h zgram.h bytesmap.h bpa.h kommon.h
@@ -66,6 +61,7 @@ kommon.o: kommon.h
 kthread.o: kthread.h
 main.o: mppriv.h minipan.h zgram.h bytesmap.h bpa.h kommon.h ketopt.h
 merge.o: mppriv.h minipan.h zgram.h bytesmap.h bpa.h kommon.h xxh-lite.h
+minigz.o: minigz.h
 misc.o: mppriv.h minipan.h zgram.h bytesmap.h bpa.h kommon.h
 norm.o: mppriv.h minipan.h zgram.h bytesmap.h bpa.h kommon.h
 option.o: mppriv.h minipan.h zgram.h bytesmap.h bpa.h
