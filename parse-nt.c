@@ -155,7 +155,7 @@ static inline uint64_t mp_pn_gap_hash1(const mp_lvlb_t *l0, uint32_t a, uint32_t
 static int mp_pn_strand1(const mp_lvlb_t *l0, uint64_t len, const uint32_t *str)
 {
 	uint64_t j;
-	for (j = 0; j < (len + 1) >> 1; ++j) {
+	for (j = 0; j < len; ++j) {
 		mp_fp_t ffa = *mp_pn_fptr(l0, str[j]);
 		mp_fp_t frb = *mp_pn_fptr(l0, str[len - 1 - j] ^ 1);
 		if (ffa != frb) return ffa > frb? 1 : -1;
@@ -443,7 +443,7 @@ static inline uint64_t mp_pn_gap_hash1_fp(mp_fp_t ffa, mp_fp_t fra, mp_fp_t ffb,
 static inline int mp_pn_strand1_fp(uint64_t len, const mp_id_t *str, const mp_fp_t *fp_f, const mp_fp_t *fp_r)
 {
 	uint64_t j;
-	for (j = 0; j < (len + 1) >> 1; ++j) {
+	for (j = 0; j < len; ++j) {
 		mp_fp_t ffa = fp_f[j];
 		mp_fp_t frb = fp_r[len - 1 - j];
 		if (ffa != frb) return ffa > frb? 1 : -1;
