@@ -7,8 +7,8 @@ LOBJS=		kommon.o kthread.o bytesmap.o option.o parse.o parse-nt.o rawgram.o form
 			merge.o norm.o build.o count.o
 AOBJS=		buildcli.o
 MALLOC_O=	mimalloc.o
-ZLIB=		-lz
-ZSTD=		-lzstd
+LIBZ=		-lz
+LIBZSTD=	-lzstd
 PROG=		minipan
 LIBS=		-lpthread -lm
 
@@ -22,13 +22,13 @@ ifeq ($(mimalloc),0)
 	MALLOC_O=
 endif
 
-ifneq ($(zlib),)
-	override ZLIB=$(zlib)
+ifneq ($(libz),)
+	override LIBZ=$(libz)
 endif
 
 ifneq ($(zstd),)
 	override INCLUDES+=-I$(zstd)/include -I$(zstd)/lib
-	override ZSTD=$(zstd)/lib/libzstd.a
+	override LIBZSTD=$(zstd)/lib/libzstd.a
 endif
 
 .SUFFIXES:.c .o
@@ -46,7 +46,7 @@ libminipan.a:$(LOBJS)
 		$(AR) -csru $@ $(LOBJS)
 
 minipan:libminipan.a $(MALLOC_O) $(AOBJS) main.o
-		$(CC) $(CFLAGS) $(LDFLAGS) $(MALLOC_O) $(AOBJS) main.o -o $@ -L. -lminipan $(ZLIB) $(ZSTD) $(LIBS)
+		$(CC) $(CFLAGS) $(LDFLAGS) $(MALLOC_O) $(AOBJS) main.o -o $@ -L. -lminipan $(LIBZ) $(LIBZSTD) $(LIBS)
 
 clean:
 		rm -fr *.o a.out $(PROG) *~ *.a *.dSYM
