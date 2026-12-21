@@ -22,18 +22,18 @@ Operator ``$\circ$'' concatenates two strings or symbols and may be omitted if c
 
 The core idea behind grammar construction is to break a string into phrases in a locally consistent manner,
 renumber phrases with a new alphabet, generate a shorter string with the new alphabet
-and then iterate until there is only one symbol left in the alphabet.
+and then iterate until there is only one symbol left in the string.
 Because we will generate new alphabets
 but we do not want string comparison to depend on the way symbols are numbered in the new alphabets,
-we will use symbols' fingerprintsx for comparison.
-The \emph{fingerprint} of a symbol is computed by $f:\Sigma\to\mathbb{N}_0$ where $\mathbb{N}_0$ is set of all non-negative integers.
+we will use symbols' fingerprints for comparison.
+The \emph{fingerprint} of a symbol is computed by $f:\Sigma\to\mathbb{N}_0$ where $\mathbb{N}_0$ is the set of all non-negative integers.
 For convenience, we extend the definition of $f$ to strings: for string $X\in\Sigma^*$,
 \[
 f(X)=(f(X[0]),f(X[1]),\ldots,f(X[|X|-1]))
 \]
 which is an integer array in $\mathbb{N}_0^{|X|}$.
 
-Given a string $T$, we break a string at every offset $i$ that satisfies $f(T[i-1])>f(T[i])<f(T[i+1])$, i.e., $i$ is a local minimum.
+Given a string $T$, we break it at every offset $i$ that satisfies $f(T[i-1])>f(T[i])<f(T[i+1])$, i.e., $i$ is a local minimum.
 Such $i$ is called a \emph{break} and a substring between two adjacent breaks is a \emph{phrase}.
 The fingerprint of a phrase $X$, which will become a symbol in the new alphabet,
 is computed by $h(f(X))$ where $h:\mathbb{N}_0^*\to\mathbb{N}_0$ is a hash function.
@@ -44,22 +44,24 @@ which is encoded in a set of hash tables $\mathcal{H}$ with string keys and inte
 \begin{algorithm}[H]
 	\caption{Grammar construction for ordinary text}\label{algo:ordinary}
 	\begin{algorithmic}[1]
+		\Function{NamePhrase}{$\mathcal{H},f',f,X$}
+			\If{$X\not\in\mathcal{H}$}
+				\State $k\gets|\mathcal{H}|$
+				\State $\mathcal{H}(X)\gets k$
+				\State $f'[k]\gets h(f(X))$
+			\EndIf
+			\State\Return{$\mathcal{H}(X)$}
+		\EndFunction
 		\Function{ParseString}{$\mathcal{H},f',f,T$}
 			\State $T'\gets\epsilon$
 			\State $i\gets0$
 			\For{$j\gets1$ {\bf to} $|T|-2$}
 				\If{$f[T[j-1]]>f[T[j]]<f[T[j+1]]$}
-					\State $X\gets T[i,j)$\Comment{Phrase identified}
-					\If{$X\not\in\mathcal{H}$}
-						\State $k\gets|\mathcal{H}|$
-						\State $\mathcal{H}(X)\gets k$
-						\State $f'[k]\gets h(f(X))$
-					\EndIf
-					\State $T'\gets T'\circ\mathcal{H}(X)$\Comment{Append $\mathcal{H}(X)$ to $T'$}
+					\State $T'\gets T'\circ\Call{NamePhrase}{\mathcal{H},f',f,T[i,j)}$
 					\State $i\gets j$
 				\EndIf
 			\EndFor
-			\State\Return{$T'$}
+			\State\Return{$T'\circ\Call{NamePhrase}{\mathcal{H},f',f,T[i,|T|)}$}
 		\EndFunction
 		\Function{BuildGrammar}{$m,\mathcal{T}$}
 			\For{$a\gets0$ {\bf to} $m-1$}
@@ -74,22 +76,22 @@ which is encoded in a set of hash tables $\mathcal{H}$ with string keys and inte
 				\Until{$|T|=1$}
 				\State $S[k]\gets (l-1,T[0])$
 			\EndFor
+			\State\Return{$(\{\mathcal{H}\},S)$}
 		\EndFunction
-		\State\Return{$(\{\mathcal{H}\},S)$}
 	\end{algorithmic}
 \end{algorithm}
 \end{minipage}\end{center}
 
 \section{Grammar construction for nucleotide strings}
 
-Let $\Sigma_D=\{0,1,2,3,4\}$ be the DNA alphabet with 0--4 corresponding to ${\rm A}/{\rm C}/{\rm G}/{\rm T}/{\rm N}$, respectively.
+Let $\Sigma_D=\{0,1,2,3,4\}$ be the DNA alphabet with 0--4 corresponding to ${\rm A}/{\rm T}/{\rm C}/{\rm G}/{\rm N}$, respectively.
 For $a\in\Sigma_D$, $\neg a$ or $\overline{a}$ is its \emph{Watson-Crick complement},
 mapping ${\rm A}/{\rm C}/{\rm G}/{\rm T}/{\rm N}$ to ${\rm T}/{\rm G}/{\rm C}/{\rm A}/{\rm N}$, respectively.
 Similarly, for $X\in\Sigma_D^*$, $\neg X$ or $\overline{X}$ is its \emph{reverse complement}.
 $X$ is a \emph{palindrome} if $X=\neg X$.
 
 At higher levels, we will construct the alphabet $\Sigma$ and the companion fingerprints $f:\Sigma\to\mathbb{N}_0$ at the same time.
-With 2-tuple $(\Sigma,f)$, $a\in\Sigma$ is palindrome if and only if $f(a)=f(a\oplus1)$ where ``$\oplus$'' is the XOR operator;
+With 2-tuple $(\Sigma,f)$, $a\in\Sigma$ is a palindrome if and only if $f(a)=f(a\oplus1)$ where ``$\oplus$'' is the XOR operator;
 if $a$ is not a palindrome, $a\oplus1$ is its complement and must be present in $\Sigma$.
 We have
 \[
@@ -98,6 +100,8 @@ a\oplus1 & \mbox{if $f(a)\not=f(a\oplus1)$}\\
 a & \mbox{otherwise}
 \end{array}\right.
 \]
+To make the DNA alphabet $\Sigma_D$ compatible with this definition,
+we let $\Sigma'_D=\Sigma_D\cup\{5\}$ and require $f(0)\not=f(1)$, $f(2)\not=f(3)$ and $f(4)=f(5)$.
 
 For a string $T$, we would like to break it into phrases regardless of its strand.
 We introduce gap hash
@@ -110,11 +114,14 @@ h'(f(\neg b),f(\neg a)) & \mbox{otherwise}
 where $h'$ is another hash function which may or may not be the same as $h$.
 $g(T[i-1],T[i])$ assigns a hash value at each offset $i$.
 Because $g(T[i-1],T[i])=g(\neg T[i],\neg T[i-1])$ by definition,
-the gap hash values of $\neg T$ is the reverse of the hash values of $T$.
-If we break $T$ at offset $i$ satistying $g(T[i-2],T[i-1])>g(T[i-1],T[i])<g(T[i],T[i+1])$,
-the resulting phrases will be complementary to the phrases we obtain from $\neg T$.
+the gap hash values of $\neg T$ are the reverse of the hash values of $T$.
+If we break $T$ at offset $i$ satisfying $g(T[i-2],T[i-1])>g(T[i-1],T[i])<g(T[i],T[i+1])$,
+the resulting phrases will be the reverse complements of the phrases we obtain from $\neg T$.
 Algorithm~\ref{algo:parse-nt} describes the parsing of nucleotide strings.
-Importantly, we need to make sure $f'[2k]\not=f'[2k+1]$ unless phrase $X$ is a palindrome (Line 22).
+Importantly, we need to make sure $f'[2k]\not=f'[2k+1]$ unless phrase $X$ is a palindrome (Line 17).
+Also on Line 10, when $f(Y)=f(\neg Y)$ but $Y\not=\neg Y$,
+both $Y$ and $\neg Y$ will be stored in $\mathcal{H}$.
+This does not affect the correctness of the algorithm.
 
 \begin{center}\begin{minipage}{0.6\textwidth}
 \begin{algorithm}[H]
@@ -125,34 +132,36 @@ Importantly, we need to make sure $f'[2k]\not=f'[2k+1]$ unless phrase $X$ is a p
 		\EndFunction
 		\Function{RC}{$X,f$}\Comment{The reverse complement of a string}
 			\State $Y\gets\epsilon$
-			\For{$i=0$ {\bf to} $|X|-1$}
+			\For{$i\gets0$ {\bf to} $|X|-1$}
 				\State $a\gets X[i]\oplus1$ \textbf{if} $f[X[i]]\not=f[X[i]\oplus1]$ \textbf{else} $X[i]$\Comment{$a=\neg X[i]$}
 				\State $Y\gets a\circ Y$
 			\EndFor
 			\State\Return{$Y$}
+		\EndFunction
+		\Function{NamePhraseNT}{$\mathcal{H},f',f,Y$}
+			\State $X\gets \Call{RC}{Y,f}$ {\bf if} $f(\Call{RC}{Y,f})<f(Y)$ {\bf else} $Y$
+			\If{$X\not\in\mathcal{H}$}\Comment{$\mathcal{H}$ mostly stores canonical phrases}
+				\State $k\gets|\mathcal{H}|$
+				\State $\mathcal{H}(X)\gets k$
+				\State $f'[2k]\gets h(f(X))$
+				\State $f'[2k+1]\gets h(f(\Call{RC}{X,f}))$
+				\If{$X\not=\Call{RC}{X,f}$ {\bf and} $f'[2k]=f'[2k+1]$}
+					\State $f'[2k+1]\gets f'[2k]+1$\Comment{Different fingerprints}
+				\EndIf
+			\EndIf
+			\State $s\gets 0$ {\bf if} $X=Y$ {\bf else} $1$
+			\State \Return{$2\mathcal{H}(X)+s$}
 		\EndFunction
 		\Function{ParseStringNT}{$\mathcal{H},f',f,T$}
 			\State $T'\gets\epsilon$
 			\State $i\gets0$
 			\For{$j\gets2$ {\bf to} $|T|-2$}
 				\If{$\Call{GH}{T,f,j-1}>\Call{GH}{T,f,j}<\Call{GH}{T,f,j+1}$}
-					\State $Y\gets T[i,j)$\Comment{$X$ below is the conanical phrase}
-					\State $X\gets Y$ {\bf if} $f(Y)<f(\Call{RC}{Y,f})$ {\bf else} $\Call{RC}{Y,f}$
-					\If{$X\not\in\mathcal{H}$}\Comment{$\mathcal{H}$ only stores conanical phrases}
-						\State $k\gets|\mathcal{H}|$
-						\State $\mathcal{H}(X)\gets k$
-						\State $f'[2k]\gets h(f(X))$
-						\State $f'[2k+1]\gets h(f(\Call{RC}{X}))$
-						\If{$X\not=\Call{RC}{X}$ {\bf and} $f'[2k]=f'[2k+1]$}
-							\State $f'[2k+1]\gets f'[2k]+1$\Comment{Different fingerprints}
-						\EndIf
-					\EndIf
-					\State $s\gets 0$ {\bf if} $X=Y$ {\bf else} $1$
-					\State $T'\gets T'\circ(2\mathcal{H}(X)+s)$
+					\State $T'\gets T'\circ\Call{NamePhraseNT}{\mathcal{H},f',f,T[i,j)}$
 					\State $i\gets j$
 				\EndIf
 			\EndFor
-			\State\Return{$T'$}
+			\State \Return{$T'\circ\Call{NamePhraseNT}{\mathcal{H},f',f,T[i,|T|)}$}
 		\EndFunction
 	\end{algorithmic}
 \end{algorithm}
