@@ -4,7 +4,7 @@ CPPFLAGS=
 LDFLAGS=
 INCLUDES=
 LOBJS=		kommon.o kthread.o bytesmap.o option.o parse.o parse-nt.o rawgram.o format.o zgram.o misc.o \
-			merge.o norm.o build.o count.o
+			merge.o norm.o build.o count.o mapidx.o
 AOBJS=		minigz.o buildcli.o
 MALLOC_O=	mimalloc.o
 LIBZSTD=	-lzstd
@@ -60,6 +60,7 @@ format.o: mppriv.h minipan.h zgram.h bytesmap.h bpa.h kommon.h
 kommon.o: kommon.h
 kthread.o: kthread.h
 main.o: mppriv.h minipan.h zgram.h bytesmap.h bpa.h kommon.h ketopt.h
+mapidx.o: mppriv.h minipan.h zgram.h bytesmap.h bpa.h kommon.h
 merge.o: mppriv.h minipan.h zgram.h bytesmap.h bpa.h kommon.h xxh-lite.h
 minigz.o: minigz.h
 misc.o: mppriv.h minipan.h zgram.h bytesmap.h bpa.h kommon.h

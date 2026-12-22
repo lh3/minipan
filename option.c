@@ -4,7 +4,7 @@
 void mp_bopt_init(mp_bopt_t *bo)
 {
 	memset(bo, 0, sizeof(*bo));
-	bo->n_thread = 1;
+	bo->n_thread = MP_DEFAULT_THREAD;
 	bo->at = MP_AT_NT;
 	bo->fmt = MP_FMT_MPZ;
 	bo->batch_size = 4000000000ULL;

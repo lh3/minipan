@@ -6,6 +6,8 @@
 #include "bytesmap.h"
 #include "bpa.h"
 
+#define MP_DEFAULT_THREAD 4
+
 /************************
  * Grammar construction *
  ************************/

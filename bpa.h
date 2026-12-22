@@ -26,6 +26,11 @@ static inline void bpa_init(bpa_t *b, int32_t bit, uint64_t sz)
 	b->a = (uint64_t*)calloc(bpa_n64(b->b, sz), sizeof(uint64_t));
 }
 
+static inline __attribute__((always_inline)) void bpa_prefetch(const bpa_t *b, uint64_t i)
+{
+	__builtin_prefetch(&b->a[i * b->b >> 6]);
+}
+
 static inline uint64_t bpa_get(const bpa_t *b, uint64_t i)
 {
 	uint64_t k = i * b->b, j = k>>6, l = k&0x3f;

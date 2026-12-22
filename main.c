@@ -6,6 +6,7 @@
 #include "ketopt.h"
 
 int main_build(int argc, char *argv[]);
+int main_mapidx(int argc, char *argv[]);
 int main_extract(int argc, char *argv[]);
 int main_merge(int argc, char *argv[]);
 int main_uniq(int argc, char *argv[]);
@@ -17,6 +18,7 @@ static int usage(FILE *fp, int is_long)
 	fprintf(fp, "Usage: minipan <command> <arguments>\n");
 	fprintf(fp, "Commands:\n");
 	fprintf(fp, "  build      build archive\n");
+	fprintf(fp, "  mapidx     index an archive for mapping\n");
 	fprintf(fp, "  merge      merge archives\n");
 	fprintf(fp, "  convert    convert or normalize an archive\n");
 	fprintf(fp, "  stat       print archive statistics\n");
@@ -32,6 +34,7 @@ int main(int argc, char *argv[])
 	kom_realtime();
 	if (argc == 1) return usage(stdout, 0);
 	else if (strcmp(argv[1], "build") == 0 || strcmp(argv[1], "b") == 0) ret = main_build(argc-1, argv+1);
+	else if (strcmp(argv[1], "mapidx") == 0) ret = main_mapidx(argc-1, argv+1);
 	else if (strcmp(argv[1], "extract") == 0 || strcmp(argv[1], "e") == 0) ret = main_extract(argc-1, argv+1);
 	else if (strcmp(argv[1], "merge") == 0 || strcmp(argv[1], "m") == 0) ret = main_merge(argc-1, argv+1);
 	else if (strcmp(argv[1], "convert") == 0) ret = main_convert(argc-1, argv+1);
@@ -142,7 +145,7 @@ int main_extract(int argc, char *argv[])
 int main_merge(int argc, char *argv[])
 {
 	ketopt_t o = KETOPT_INIT;
-	int i, c, is_z = 0, n_thread = 1;
+	int i, c, is_z = 0, n_thread = MP_DEFAULT_THREAD;
 	mp_build_t *b = 0;
 	char *fn_out = 0;
 	while ((c = ketopt(&o, argc, argv, 1, "o:zt:", 0)) >= 0) {
@@ -195,7 +198,7 @@ int main_merge(int argc, char *argv[])
 int main_stat(int argc, char *argv[])
 {
 	ketopt_t o = KETOPT_INIT;
-	int c, n_thread = 1;
+	int c, n_thread = MP_DEFAULT_THREAD;
 	int32_t i, l;
 	mp_raw_t *d;
 	while ((c = ketopt(&o, argc, argv, 1, "t:", 0)) >= 0) {
@@ -253,7 +256,7 @@ int main_stat(int argc, char *argv[])
 int main_convert(int argc, char *argv[])
 {
 	ketopt_t o = KETOPT_INIT;
-	int c, n_thread = 1, do_norm = 0, ret = 0;
+	int c, n_thread = MP_DEFAULT_THREAD, do_norm = 0, ret = 0;
 	char *fn_out = 0;
 	mp_fmt_t fmt_in, fmt_out = (mp_fmt_t)0;
 	mp_raw_t *d;
@@ -338,7 +341,7 @@ int main_convert(int argc, char *argv[])
 int main_uniq(int argc, char *argv[])
 {
 	ketopt_t o = KETOPT_INIT;
-	int32_t c, n_thread = 1;
+	int32_t c, n_thread = MP_DEFAULT_THREAD;
 	int32_t min_len = 31, max_len = 101, min_cnt;
 	double off_frac = 0.02;
 	uint64_t i;
@@ -386,6 +389,41 @@ int main_uniq(int argc, char *argv[])
 	htb_chunk_destroy(ps->buf);
 	free(ps->a); free(ps);
 	mp_set_destroy(ss);
+	mp_raw_destroy(d);
+	return 0;
+}
+
+bpa_t *mp_midx_count_up(const mp_raw_t *r);
+void mp_midx_cal_lvl_off(const mp_raw_t *r, int32_t min_len, const bpa_t *up_cnt, uint64_t *lvl_off);
+
+int main_mapidx(int argc, char *argv[])
+{
+	ketopt_t o = KETOPT_INIT;
+	int c, n_thread = MP_DEFAULT_THREAD;
+	int32_t min_len = 31, i;
+	mp_raw_t *d;
+	while ((c = ketopt(&o, argc, argv, 1, "t:l:", 0)) >= 0) {
+		if (c == 't') n_thread = atoi(o.arg);
+		else if (c == 'l') min_len = atoi(o.arg);
+	}
+	if (n_thread < 1) n_thread = 1;
+	if (argc - o.ind < 1) {
+		fprintf(stderr, "Usage: minipan %s [options] <idx.mp[rz]>\n", argv[0]);
+		fprintf(stderr, "Options:\n");
+		fprintf(stderr, "  -t INT        number of threads [%d]\n", n_thread);
+		fprintf(stderr, "  -l INT        min phrase length [%d]\n", min_len);
+		return 1;
+	}
+	d = mp_read(argv[o.ind], n_thread);
+	if (d == 0) {
+		fprintf(stderr, "[E::%s] failed to open archive '%s'\n", __func__, argv[o.ind]);
+		return 1;
+	}
+	bpa_t *up_cnt = mp_midx_count_up(d);
+	uint64_t lvl_off[MP_LVL_MAX];
+	mp_midx_cal_lvl_off(d, min_len, up_cnt, lvl_off);
+	for (i = 0; i <= d->n_lvl; ++i)
+		printf("%d\t%ld\n", i, (long)lvl_off[i]);
 	mp_raw_destroy(d);
 	return 0;
 }
