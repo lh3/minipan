@@ -97,7 +97,7 @@ mp_midx_t *mp_midx_index(const mp_raw_t *r, int32_t min_len)
 
 		// calculate n_off and turn cut_off[] to offset in m->a
 		for (j = 0, n_off = 0, m->n_a = 0; j < n0; ++j) {
-			assert(cnt_off[j] > 0);
+			assert(cnt_off[j] > 0); // when we include string heads, every count should be non-zero
 			if (cnt_off[j] > 1 && mp_raw_len(r, i, j) >= min_len) {
 				uint64_t t = cnt_off[j];
 				cnt_off[j] = m->n_a, m->n_a += t, ++n_off;
@@ -112,8 +112,8 @@ mp_midx_t *mp_midx_index(const mp_raw_t *r, int32_t min_len)
 		for (j = acc_head[i]; j < acc_head[i + 1]; ++j) { // from string heads
 			int32_t str_id = str_by_lvl[j];
 			uint64_t k = r->head[str_id].head >> 8;
-			uint64_t off = !(k&1)? 0 : mp_raw_strlen(r, str_id);
-			uint64_t e = mp_pack_edge(g->id_shift, n_node + str_id, off, k&1);
+			uint64_t off5 = !(k&1)? 0 : mp_raw_strlen(r, str_id);
+			uint64_t e = mp_pack_edge(g->id_shift, n_node + str_id, off5, k&1);
 			if (cnt_off[k>>1] == (uint32_t)-1) curr[k>>1] = e;
 			else m->a[cnt_off[k>>1]++] = e;
 		}
@@ -124,20 +124,20 @@ mp_midx_t *mp_midx_index(const mp_raw_t *r, int32_t min_len)
 			en = bpa_get(&l1->off, j + 1);
 			for (o = st; o < en; ++o) {
 				uint64_t k, len0, off5, off5_pre, rev_pre, off5_rel, e;
-				k = bpa_get(&l1->a, o);
-				len0 = mp_raw_len(r, i, k>>1);
-				if (len0 < min_len) { off += len0; continue; }
-				off5 = k&1? off + len0 : off;
-				off5_pre = (prev[j] & ((1ULL<<g->id_shift) - 1)) >> 1;
-				rev_pre = prev[j] & 1;
-				off5_rel = rev_pre? off5_pre - off5 : off5_pre + off5;
-				e = mp_pack_edge(g->id_shift, prev[j]>>g->id_shift, off5_rel, (k&1) ^ rev_pre);
+				k = bpa_get(&l1->a, o); // id0<<1|rev
+				len0 = mp_raw_len(r, i, k>>1); // length of id0
+				if (len0 < min_len) { off += len0; continue; } // cut_off[k>>1]==(uint32_t)-1; no need to set curr[k>>1] as it is not used later
+				off5 = k&1? off + len0 : off; // offset of the 5'-end of id0
+				off5_pre = (prev[j] & ((1ULL<<g->id_shift) - 1)) >> 1; // 5'-end offset of the parent node
+				rev_pre = prev[j] & 1; // strand of the parent node
+				off5_rel = rev_pre? off5_pre - off5 : off5_pre + off5; // 5'-end offset of id0 relative to the parent node
+				e = mp_pack_edge(g->id_shift, prev[j]>>g->id_shift, off5_rel, (k&1) ^ rev_pre); // final edge info
 				if (cnt_off[k>>1] == (uint32_t)-1) curr[k>>1] = e;
 				else m->a[cnt_off[k>>1]++] = e;
 				off += len0;
 			}
 		}
-		for (j = 0, t = g->lvl_off[i]; j < n0; ++j)
+		for (j = 0, t = g->lvl_off[i]; j < n0; ++j) // populate curr[] with multiple parents
 			if (cnt_off[j] != (uint32_t)-1)
 				curr[j] = mp_pack_edge(g->id_shift, t++, 0, 0);
 		free(prev);
