@@ -393,15 +393,13 @@ int main_uniq(int argc, char *argv[])
 	return 0;
 }
 
-bpa_t *mp_midx_count_up(const mp_raw_t *r);
-void mp_midx_cal_lvl_off(const mp_raw_t *r, int32_t min_len, const bpa_t *up_cnt, uint64_t *lvl_off);
-
 int main_mapidx(int argc, char *argv[])
 {
 	ketopt_t o = KETOPT_INIT;
 	int c, n_thread = MP_DEFAULT_THREAD;
 	int32_t min_len = 31, i;
 	mp_raw_t *d;
+	mp_midx_t *g;
 	while ((c = ketopt(&o, argc, argv, 1, "t:l:", 0)) >= 0) {
 		if (c == 't') n_thread = atoi(o.arg);
 		else if (c == 'l') min_len = atoi(o.arg);
@@ -419,11 +417,9 @@ int main_mapidx(int argc, char *argv[])
 		fprintf(stderr, "[E::%s] failed to open archive '%s'\n", __func__, argv[o.ind]);
 		return 1;
 	}
-	bpa_t *up_cnt = mp_midx_count_up(d);
-	uint64_t lvl_off[MP_LVL_MAX];
-	mp_midx_cal_lvl_off(d, min_len, up_cnt, lvl_off);
+	g = mp_midx_index(d, min_len);
 	for (i = 0; i <= d->n_lvl; ++i)
-		printf("%d\t%ld\n", i, (long)lvl_off[i]);
+		printf("%d\t%ld\n", i, (long)g->lvl_off[i]);
 	mp_raw_destroy(d);
 	return 0;
 }

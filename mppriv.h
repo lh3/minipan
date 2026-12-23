@@ -90,8 +90,17 @@ typedef struct {
  *****************/
 
 typedef struct {
+	uint64_t n_a;
+	uint64_t *a;
+	bpa_t off;
+} mp_lvlm_t;
+
+typedef struct {
 	int32_t id_shift;
 	uint64_t lvl_off[MP_LVL_MAX];
+	mp_lvlm_t lvl[MP_LVL_MAX];
+	uint64_t n_a, *a; // these are collated results (TODO)
+	bpa_t off;
 } mp_midx_t;
 
 /*********************
@@ -150,6 +159,9 @@ bpa_t *mp_count(const mp_raw_t *r, int32_t bit, const mp_set_t *s, int32_t sid);
 bpa_t *mp_count_uniq(const mp_raw_t *r, const mp_set_t *s, int32_t n_thread);
 mp_phrase_set_t *mp_uniq_seq(const mp_raw_t *r, const mp_set_t *s, int32_t n_thread, int32_t min_cnt, int32_t min_len, int32_t max_len);
 
+// in mapidx.c
+mp_midx_t *mp_midx_index(const mp_raw_t *r, int32_t min_len);
+
 // auxiliary small functions
 
 static inline uint8_t mp_pn_comp0(uint8_t a)
@@ -168,9 +180,9 @@ static inline uint64_t mp_raw_len(const mp_raw_t *d, int32_t l, uint64_t id)
 	             : bpa_get(&d->lvl[l].len, id);
 }
 
-static inline uint64_t mp_pack_edge(int32_t id_shift, uint64_t id, uint64_t off, int32_t rev)
+static inline uint64_t mp_pack_edge(int32_t id_shift, uint64_t id, uint64_t off5, int32_t rev)
 {
-	return (uint64_t)id << id_shift | off << 1 | rev;
+	return (uint64_t)id << id_shift | off5 << 1 | rev;
 }
 
 #define MP_H1_PREFETCH_MIN 4096 // a smaller mp_lvlb_t::h1 is not prefetched
