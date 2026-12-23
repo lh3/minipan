@@ -68,7 +68,7 @@ typedef struct {
 
 mp_midx_t *mp_midx_index(const mp_raw_t *r, int32_t min_len)
 {
-	uint64_t *prev = 0, n_node, *prev_head;
+	uint64_t *prev = 0, n_node;
 	int32_t i, *str_by_lvl, acc_head[MP_LVL_MAX];
 	mp_midx_t *g;
 	bpa_t *up_cnt;
@@ -82,47 +82,71 @@ mp_midx_t *mp_midx_index(const mp_raw_t *r, int32_t min_len)
 	str_by_lvl = group_head_by_level(r->n_str, r->head, acc_head);
 	memset(lvl, 0, sizeof(mp_lvlm_t) * MP_LVL_MAX);
 
-	prev_head = kom_malloc(uint64_t, r->n_str);
 	for (i = r->n_lvl - 1; i >= 0; --i) {
 		const mp_lvlr_t *l0 = &r->lvl[i], *l1 = i < r->n_lvl - 1? &r->lvl[i + 1] : 0;
 		mp_lvlm_t *m = &lvl[i];
 		uint64_t j, n0 = l0->off.sz - 1, n1 = l1? l1->off.sz - 1 : 0, n_a1;
-		uint64_t *curr, n_off;
-		int32_t n_head;
-		uint32_t *cnt0;
+		uint64_t *curr, n_off, t;
+		uint32_t *cnt_off;
 
-		cnt0 = kom_calloc(uint32_t, n0);
-		n_head = acc_head[i + 1] - acc_head[i];
-		for (j = 0; j < n_head; ++j) { // set up prev_head and count head at this level
-			int32_t str_id = str_by_lvl[acc_head[i] + j];
-			uint64_t head = r->head[str_id].head;
-			int32_t rev = head>>8 & 1;
-			uint64_t off = !rev? 0 : mp_raw_strlen(r, str_id);
-			prev_head[j] = mp_pack_edge(g->id_shift, n_node + str_id, off, rev);
-			++cnt0[head>>9];
-		}
-
+		cnt_off = kom_calloc(uint32_t, n0);
+		for (j = acc_head[i]; j < acc_head[i + 1]; ++j)
+			++cnt_off[r->head[str_by_lvl[j]].head >> 9];
 		n_a1 = l1? l1->a.sz : 0;
 		for (j = 0; j < n_a1; ++j) // get the full count
-			++cnt0[bpa_get(&l1->a, j) >> 1];
+			++cnt_off[bpa_get(&l1->a, j) >> 1];
 
-		for (j = 0, n_off = 0, m->n_a = 0; j < n0; ++j) // calculate n_off
-			if (cnt0[j] > 1 && mp_raw_len(r, i, j) >= min_len)
-				n_off++, m->n_a += cnt0[j];
+		for (j = 0, n_off = 0, m->n_a = 0; j < n0; ++j) { // calculate n_off
+			assert(cnt_off[j] > 0);
+			if (cnt_off[j] > 1 && mp_raw_len(r, i, j) >= min_len) {
+				uint64_t t = cnt_off[j];
+				cnt_off[j] = m->n_a, m->n_a += t, ++n_off;
+			} else cnt_off[j] = (uint32_t)-1;
+		}
 		assert(n_off == g->lvl_off[i + 1] - g->lvl_off[i]);
-		bpa_init(&m->off, mp_ceil_log2_u64(m->n_a + 1), n_off + 1);
+		assert(m->n_a < UINT32_MAX - 1);
 		m->a = kom_calloc(uint64_t, m->n_a);
 
-		for (j = 0; j < n_head; ++j) {
-			int32_t str_id = str_by_lvl[acc_head[i] + j];
+		curr = kom_calloc(uint64_t, n0);
+		for (j = acc_head[i]; j < acc_head[i + 1]; ++j) {
+			int32_t str_id = str_by_lvl[j];
 			uint64_t head = r->head[str_id].head;
+			uint64_t k = head >> 9;
+			if (cnt_off[k] == (uint32_t)-1) {
+				int32_t rev = head>>8 & 1;
+				uint64_t off = !rev? 0 : mp_raw_strlen(r, str_id);
+				curr[k] = mp_pack_edge(g->id_shift, n_node + str_id, off, rev);
+			} else {
+				m->a[cnt_off[k]++] = k; // TODO
+			}
 		}
 
-		// free
-		free(cnt0); free(prev);
+		for (j = 0; j < n1; ++j) {
+			uint64_t o, st, en;
+			st = bpa_get(&l1->off, j);
+			en = bpa_get(&l1->off, j + 1);
+			for (o = st; o < en; ++o) {
+				uint64_t k = bpa_get(&l1->a, o) >> 1;
+				if (cnt_off[k>>1] == (uint32_t)-1) {
+					curr[k>>1] = prev[j];
+				} else {
+					m->a[cnt_off[k>>1]++] = k;
+				}
+			}
+		}
+
+		free(prev);
 		prev = curr;
+
+		bpa_init(&m->off, mp_ceil_log2_u64(m->n_a + 1), n_off + 1);
+		for (j = 0, n_off = 0, t = 0; j < n0; ++j) {
+			if (cnt_off[j] == (uint32_t)-1) continue;
+			bpa_set0(&m->off, n_off, t);
+			t = cnt_off[j], ++n_off;
+		}
+		bpa_set0(&m->off, n_off, t);
+		free(cnt_off);
 	}
-	free(prev_head);
 	free(str_by_lvl);
 	return g;
 }
