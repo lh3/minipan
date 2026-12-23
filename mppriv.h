@@ -85,6 +85,15 @@ typedef struct {
 	htb_chunk_t *buf;
 } mp_phrase_set_t;
 
+/*****************
+ * Mapping index *
+ *****************/
+
+typedef struct {
+	int32_t id_shift;
+	uint64_t lvl_off[MP_LVL_MAX];
+} mp_midx_t;
+
 /*********************
  * Private functions *
  *********************/
@@ -157,6 +166,11 @@ static inline uint64_t mp_raw_len(const mp_raw_t *d, int32_t l, uint64_t id)
 {
 	return l == 1? bpa_get(&d->lvl[1].off, id + 1) - bpa_get(&d->lvl[1].off, id)
 	             : bpa_get(&d->lvl[l].len, id);
+}
+
+static inline uint64_t mp_pack_edge(int32_t id_shift, uint64_t id, uint64_t off, int32_t rev)
+{
+	return (uint64_t)id << id_shift | off << 1 | rev;
 }
 
 #define MP_H1_PREFETCH_MIN 4096 // a smaller mp_lvlb_t::h1 is not prefetched
