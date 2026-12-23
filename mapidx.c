@@ -27,6 +27,7 @@ static bpa_t *mp_midx_count_up(const mp_raw_t *r)
 	int32_t acc_head[MP_LVL_MAX], *str_id;
 	uint32_t i;
 	bpa_t *up_cnt;
+	assert(r->n_lvl < MP_LVL_MAX - 1);
 	str_id = group_head_by_level(r->n_str, r->head, acc_head);
 	up_cnt = kom_calloc(bpa_t, r->n_lvl);
 	for (i = 1; i < r->n_lvl; ++i)
@@ -71,10 +72,14 @@ mp_midx_t *mp_midx_index(const mp_raw_t *r, int32_t min_len)
 	up_cnt = mp_midx_count_up(r);
 	mp_midx_cal_lvl_off(r, min_len, up_cnt, g->lvl_off);
 	n_node = g->lvl_off[r->n_lvl];
-	g->id_shift = 64 - mp_ceil_log2_u64(n_node);
+	i = mp_ceil_log2_u64(n_node + r->n_str);
+	g->id_shift = 64 - (i > 0? i : 1);
 	str_by_lvl = group_head_by_level(r->n_str, r->head, acc_head);
 
-	#if 1
+	for (i = 1; i < r->n_lvl; ++i) // up_cnt is only used for precomputing lvl_off[]; no longer needed
+		free(up_cnt[i].a);
+	free(up_cnt);
+
 	for (i = r->n_lvl - 1; i >= 1; --i) {
 		const mp_lvlr_t *l0 = &r->lvl[i], *l1 = i < r->n_lvl - 1? &r->lvl[i + 1] : 0;
 		mp_lvlm_t *m = &g->lvl[i];
@@ -109,48 +114,48 @@ mp_midx_t *mp_midx_index(const mp_raw_t *r, int32_t min_len)
 			uint64_t k = r->head[str_id].head >> 8;
 			uint64_t off = !(k&1)? 0 : mp_raw_strlen(r, str_id);
 			uint64_t e = mp_pack_edge(g->id_shift, n_node + str_id, off, k&1);
-			if (cnt_off[k>>1] == (uint32_t)-1) {
-				curr[k>>1] = e;
-			} else {
-				m->a[cnt_off[k>>1]++] = e;
-			}
+			if (cnt_off[k>>1] == (uint32_t)-1) curr[k>>1] = e;
+			else m->a[cnt_off[k>>1]++] = e;
 		}
 		for (j = 0; j < n1; ++j) { // from the parent level
 			uint64_t o, st, en, off = 0;
+			if (mp_raw_len(r, i + 1, j) < min_len) continue;
 			st = bpa_get(&l1->off, j);
 			en = bpa_get(&l1->off, j + 1);
 			for (o = st; o < en; ++o) {
-				uint64_t k = bpa_get(&l1->a, o);
-				uint64_t len0 = mp_raw_len(r, i, k>>1);
-				uint64_t off5 = k&1? off + len0 : off;
-				if (cnt_off[k>>1] == (uint32_t)-1) {
-					uint64_t off5_pre = (prev[j] & ((1ULL<<g->id_shift) - 1)) >> 1;
-					int32_t rev_pre = prev[j] & 1;
-					uint64_t off5_rel = rev_pre? off5_pre - off5 : off5_pre + off5;
-					curr[k>>1] = mp_pack_edge(g->id_shift, prev[j]>>g->id_shift, off5_rel, (k&1) ^ rev_pre);
-				} else {
-					m->a[cnt_off[k>>1]++] = mp_pack_edge(g->id_shift, j, off5, k&1);
-				}
+				uint64_t k, len0, off5, off5_pre, rev_pre, off5_rel, e;
+				k = bpa_get(&l1->a, o);
+				len0 = mp_raw_len(r, i, k>>1);
+				if (len0 < min_len) { off += len0; continue; }
+				off5 = k&1? off + len0 : off;
+				off5_pre = (prev[j] & ((1ULL<<g->id_shift) - 1)) >> 1;
+				rev_pre = prev[j] & 1;
+				off5_rel = rev_pre? off5_pre - off5 : off5_pre + off5;
+				e = mp_pack_edge(g->id_shift, prev[j]>>g->id_shift, off5_rel, (k&1) ^ rev_pre);
+				if (cnt_off[k>>1] == (uint32_t)-1) curr[k>>1] = e;
+				else m->a[cnt_off[k>>1]++] = e;
 				off += len0;
 			}
 		}
+		for (j = 0, t = g->lvl_off[i]; j < n0; ++j)
+			if (cnt_off[j] != (uint32_t)-1)
+				curr[j] = mp_pack_edge(g->id_shift, t++, 0, 0);
 		free(prev);
 		prev = curr;
 
 		// populate m->off
-		bpa_init(&m->off, mp_ceil_log2_u64(m->n_a + 1), n_off + 1);
-		for (j = 0, n_off = 0, t = 0; j < n0; ++j) {
-			if (cnt_off[j] == (uint32_t)-1) continue;
+		if (n_off > 0) {
+			bpa_init(&m->off, mp_ceil_log2_u64(m->n_a + 1), n_off + 1);
+			for (j = 0, n_off = 0, t = 0; j < n0; ++j) {
+				if (cnt_off[j] == (uint32_t)-1) continue;
+				bpa_set0(&m->off, n_off, t);
+				t = cnt_off[j], ++n_off;
+			}
 			bpa_set0(&m->off, n_off, t);
-			t = cnt_off[j], ++n_off;
 		}
-		bpa_set0(&m->off, n_off, t);
 		free(cnt_off);
 	}
-	#endif
 	free(prev);
-	for (i = 1; i < r->n_lvl; ++i)
-		free(up_cnt[i].a);
 	free(str_by_lvl);
 
 	// TODO: generate the seed table
