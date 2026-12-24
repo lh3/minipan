@@ -91,20 +91,18 @@ typedef struct {
  * Mapping index *
  *****************/
 
-typedef struct { // only used during indexing
-	uint64_t n_front;
-	uint64_t n_up;
-	uint64_t *up; // upward edges
-	bpa_t off;
-	uint64_t *is_seed; // seed frontier, a bit array of size n_phrase
-	uint64_t *pos; // seed position of size n_front
-	mp128_t *h64_pos; // (h64, pos) of size n_front
-} mp_lvlm_t;
+typedef struct {
+	uint32_t h32, hi, lo;
+} mp_seed_t;
 
 typedef struct {
-	int32_t id_shift, n_lvl;
+	int32_t id_shift, n_lvl, seed_pre;
 	uint64_t lvl_off[MP_LVL_MAX];
-	mp_lvlm_t lvl[MP_LVL_MAX];
+	uint64_t n_up, *up;
+	bpa_t off;
+	uint64_t n_seed;
+	mp_seed_t *seed;
+	uint64_t *seed_idx;
 } mp_midx_t;
 
 /*********************
@@ -165,7 +163,7 @@ bpa_t *mp_count_uniq(const mp_raw_t *r, const mp_set_t *s, int32_t n_thread);
 mp_phrase_set_t *mp_uniq_seq(const mp_raw_t *r, const mp_set_t *s, int32_t n_thread, int32_t min_cnt, int32_t min_len, int32_t max_len);
 
 // in mapidx.c
-mp_midx_t *mp_midx_index(const mp_iopt_t *io, const mp_raw_t *r);
+mp_midx_t *mp_midx_index(const mp_iopt_t *io, mp_raw_t *r, int32_t free_raw);
 
 // auxiliary small functions
 
