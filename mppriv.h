@@ -93,8 +93,8 @@ typedef struct {
 
 typedef struct { // only used during indexing
 	uint64_t n_front;
-	uint64_t n_a;
-	uint64_t *a;
+	uint64_t n_up;
+	uint64_t *up; // upward edges
 	bpa_t off;
 	uint64_t *is_seed; // seed frontier, a bit array of size n_phrase
 	uint64_t *pos; // seed position of size n_front
@@ -105,8 +105,6 @@ typedef struct {
 	int32_t id_shift, n_lvl;
 	uint64_t lvl_off[MP_LVL_MAX];
 	mp_lvlm_t lvl[MP_LVL_MAX];
-	uint64_t n_a, *a; // these are collated results (TODO)
-	bpa_t off;
 } mp_midx_t;
 
 /*********************

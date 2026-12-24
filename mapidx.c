@@ -64,15 +64,19 @@ static void mp_midx_cal_lvl_off(const mp_raw_t *r, int32_t min_len, const bpa_t 
 
 static void mp_midx_index_seed(const mp_iopt_t *io, const mp_raw_t *r, mp_midx_t *g)
 {
-	int32_t i;
+	int32_t i, max_lvl;
 	uint64_t *h64_prev = 0, *buf;
+	for (i = r->n_lvl - 1; i >= 1; --i)
+		if (g->lvl[i].n_front > 0) break;
+	if (i == 0) return; // no seeds
+	max_lvl = i;
 	buf = kom_calloc(uint64_t, io->max_len);
-	for (i = 1; i < r->n_lvl; ++i) {
+	for (i = 1; i <= max_lvl; ++i) {
 		const mp_lvlr_t *l = &r->lvl[i];
 		mp_lvlm_t *m = &g->lvl[i];
-		uint64_t j, t, n = l->off.sz - 1;
-		uint64_t *h64_curr = kom_malloc(uint64_t, n);
-		m->h64_pos = kom_malloc(mp128_t, m->n_front);
+		uint64_t j, t, *h64_curr, n = l->off.sz - 1;
+		h64_curr = kom_calloc(uint64_t, n);
+		m->h64_pos = kom_calloc(mp128_t, m->n_front);
 		for (j = 0, t = 0; j < n; ++j) {
 			uint64_t k, st, en, h64;
 			st = bpa_get(&l->off, j);
@@ -97,6 +101,8 @@ static void mp_midx_index_seed(const mp_iopt_t *io, const mp_raw_t *r, mp_midx_t
 				p->x = h64, p->y = m->pos[t++];
 			}
 		}
+		free(m->pos); free(m->is_seed);
+		m->pos = m->is_seed = 0;
 		free(h64_prev);
 		h64_prev = h64_curr;
 	}
@@ -140,16 +146,16 @@ mp_midx_t *mp_midx_index(const mp_iopt_t *io, const mp_raw_t *r)
 			++cnt_off[bpa_get(&l1->a, j) >> 1];
 
 		// calculate n_off and turn cut_off[] to offset in m->a
-		for (j = 0, n_off = 0, m->n_a = 0; j < n0; ++j) {
+		for (j = 0, n_off = 0, m->n_up = 0; j < n0; ++j) {
 			assert(cnt_off[j] > 0); // when we include string heads, every count should be non-zero
 			if (cnt_off[j] > 1 && mp_raw_len(r, i, j) >= io->min_len) {
 				uint64_t t = cnt_off[j];
-				cnt_off[j] = m->n_a, m->n_a += t, ++n_off;
+				cnt_off[j] = m->n_up, m->n_up += t, ++n_off;
 			} else cnt_off[j] = (uint32_t)-1;
 		}
 		assert(n_off == g->lvl_off[i + 1] - g->lvl_off[i]);
-		assert(m->n_a < UINT32_MAX - 1);
-		m->a = kom_calloc(uint64_t, m->n_a);
+		assert(m->n_up < UINT32_MAX - 1);
+		m->up = kom_calloc(uint64_t, m->n_up);
 
 		// populate m->a and compute curr
 		curr = kom_calloc(uint64_t, n0);
@@ -160,7 +166,7 @@ mp_midx_t *mp_midx_index(const mp_iopt_t *io, const mp_raw_t *r)
 			uint64_t off5 = !(k&1)? 0 : mp_raw_strlen(r, str_id);
 			uint64_t e = mp_pack_edge(g->id_shift, n_node + str_id, off5, k&1);
 			if (cnt_off[k>>1] == (uint32_t)-1) curr[k>>1] = e;
-			else m->a[cnt_off[k>>1]++] = e;
+			else m->up[cnt_off[k>>1]++] = e;
 		}
 		for (j = 0, n_sf1 = 0; j < n1; ++j) { // from the parent level
 			uint64_t o, st, en, off = 0, len1;
@@ -180,7 +186,7 @@ mp_midx_t *mp_midx_index(const mp_iopt_t *io, const mp_raw_t *r)
 				off5_rel = rev_pre? off5_pre - off5 : off5_pre + off5; // 5'-end offset of id0 relative to the parent node
 				e = mp_pack_edge(g->id_shift, prev[j]>>g->id_shift, off5_rel, (k&1) ^ rev_pre); // final edge info
 				if (cnt_off[k>>1] == (uint32_t)-1) curr[k>>1] = e;
-				else m->a[cnt_off[k>>1]++] = e;
+				else m->up[cnt_off[k>>1]++] = e;
 				off += len0;
 			}
 			if (n_short > 0 && len1 <= io->max_len) // phrase (i+1, j) is in F
@@ -207,7 +213,7 @@ mp_midx_t *mp_midx_index(const mp_iopt_t *io, const mp_raw_t *r)
 
 		// populate m->off
 		if (n_off > 0) {
-			bpa_init(&m->off, mp_ceil_log2_u64(m->n_a + 1), n_off + 1);
+			bpa_init(&m->off, mp_ceil_log2_u64(m->n_up + 1), n_off + 1);
 			for (j = 0, n_off = 0, t = 0; j < n0; ++j) {
 				if (cnt_off[j] == (uint32_t)-1) continue;
 				bpa_set0(&m->off, n_off, t);
@@ -217,7 +223,7 @@ mp_midx_t *mp_midx_index(const mp_iopt_t *io, const mp_raw_t *r)
 		}
 		free(cnt_off);
 	}
-	{ // collect seeds at level 1
+	if (r->n_lvl >= 2) { // collect seeds at level 1
 		uint64_t j, k, n0 = r->lvl[1].off.sz - 1;
 		mp_lvlm_t *m = &g->lvl[1];
 		for (j = k = 0; j < n0; ++j) {
