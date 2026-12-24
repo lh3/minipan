@@ -103,7 +103,7 @@ typedef struct {
 	uint64_t n_seed;
 	mp_seed_t *seed;
 	uint64_t *seed_idx;
-	int64_t l_labels;
+	int64_t l_labels, *str_len;
 	char *labels, **str_label;
 } mp_midx_t;
 

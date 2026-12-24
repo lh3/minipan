@@ -80,7 +80,7 @@ typedef struct {
 	int32_t id_shift, n_lvl, n_str;
 	uint64_t lvl_off[MP_LVL_MAX];
 	mp_lvlm_t lvl[MP_LVL_MAX];
-	int64_t l_labels;
+	int64_t l_labels, *str_len;
 	char *labels;
 } mp_midx_pre_t;
 
@@ -143,8 +143,15 @@ static mp_midx_pre_t *mp_midx_index_pre(const mp_iopt_t *io, const mp_raw_t *r)
 	g = kom_calloc(mp_midx_pre_t, 1);
 	g->n_lvl = r->n_lvl, g->n_str = r->n_str;
 	g->l_labels = r->l_labels;
-	g->labels = kom_malloc(char, g->l_labels);
-	memcpy(g->labels, r->labels, g->l_labels);
+	if (g->l_labels > 0) {
+		g->labels = kom_malloc(char, g->l_labels);
+		memcpy(g->labels, r->labels, g->l_labels);
+	}
+	if (g->n_str > 0) {
+		g->str_len = kom_malloc(int64_t, g->n_str);
+		for (i = 0; i < g->n_str; ++i)
+			g->str_len[i] = mp_raw_strlen(r, i);
+	}
 
 	up_cnt = mp_midx_count_up(r);
 	mp_midx_cal_lvl_off(r, io->min_len, up_cnt, g->lvl_off);
@@ -289,7 +296,7 @@ static mp_midx_t *mp_midx_index_collate(mp_midx_pre_t *g, int32_t seed_pre) // N
 
 	h = kom_calloc(mp_midx_t, 1);
 	h->id_shift = g->id_shift, h->n_lvl = g->n_lvl, h->n_str = g->n_str;
-	h->l_labels = g->l_labels, h->labels = g->labels;
+	h->l_labels = g->l_labels, h->labels = g->labels, h->str_len = g->str_len;
 	h->str_label = mp_label_split(h->n_str, h->labels);
 	memcpy(h->lvl_off, g->lvl_off, MP_LVL_MAX * sizeof(uint64_t));
 	for (i = 1, h->n_up = n_off = h->n_seed = 0; i < g->n_lvl; ++i) {
@@ -368,7 +375,8 @@ mp_midx_t *mp_midx_index(const mp_iopt_t *io, mp_raw_t *r, int32_t free_raw)
 
 void mp_midx_destroy(mp_midx_t *g)
 {
-	free(g->str_label); free(g->labels);
+	if (g == 0) return;
+	free(g->str_len); free(g->str_label); free(g->labels);
 	free(g->seed_idx); free(g->seed);
 	free(g->up);
 	if (g->n_up > 0) free(g->off.a);
