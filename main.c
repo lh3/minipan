@@ -419,7 +419,7 @@ int main_mapidx(int argc, char *argv[])
 		fprintf(stderr, "[E::%s] failed to open archive '%s'\n", __func__, argv[o.ind]);
 		return 1;
 	}
-	g = mp_midx_index(&io, d, n_thread);
+	g = mp_midx_index(&io, d);
 	for (i = 0; i <= d->n_lvl; ++i)
 		printf("%d\t%ld\n", i, (long)g->lvl_off[i]);
 	mp_raw_destroy(d);

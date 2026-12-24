@@ -98,6 +98,7 @@ typedef struct { // only used during indexing
 	bpa_t off;
 	uint64_t *is_seed; // seed frontier, a bit array of size n_phrase
 	uint64_t *pos; // seed position of size n_front
+	mp128_t *h64_pos; // (h64, pos) of size n_front
 } mp_lvlm_t;
 
 typedef struct {
@@ -121,6 +122,7 @@ void mp_gen_fp0(uint32_t sz, mp_fp_t *f);
 int32_t mp_put_batch(mp_lvlb_t *l, int32_t n, mp_put_t *a);
 
 // in parse-nt.c
+int32_t mp_pn_strand0(uint64_t len, const uint8_t *str);
 uint64_t mp_pn_parse(int32_t n_lvl, mp_lvlb_t *lvl, uint64_t len, const uint8_t *str);
 void mp_pn_phrase0(mp_pn_buf_t *pd, const uint8_t *str, uint64_t st, uint64_t en, const mp_fp_t *f0, mp_lvlb_t *l1);
 void mp_pn_phrase1(mp_pn_buf_t *pd, const mp_lvlb_t *l0, uint64_t st, uint64_t en, mp_lvlb_t *l1);
@@ -165,7 +167,7 @@ bpa_t *mp_count_uniq(const mp_raw_t *r, const mp_set_t *s, int32_t n_thread);
 mp_phrase_set_t *mp_uniq_seq(const mp_raw_t *r, const mp_set_t *s, int32_t n_thread, int32_t min_cnt, int32_t min_len, int32_t max_len);
 
 // in mapidx.c
-mp_midx_t *mp_midx_index(const mp_iopt_t *io, const mp_raw_t *r, int32_t n_thread);
+mp_midx_t *mp_midx_index(const mp_iopt_t *io, const mp_raw_t *r);
 
 // auxiliary small functions
 
@@ -188,6 +190,16 @@ static inline uint64_t mp_raw_len(const mp_raw_t *d, int32_t l, uint64_t id)
 static inline uint64_t mp_pack_edge(int32_t id_shift, uint64_t id, uint64_t off5, int32_t rev)
 {
 	return (uint64_t)id << id_shift | off5 << 1 | rev;
+}
+
+static inline uint64_t mp_hash64(uint64_t x)
+{
+	x ^= x >> 30;
+	x *= 0xbf58476d1ce4e5b9ULL;
+	x ^= x >> 27;
+	x *= 0x94d049bb133111ebULL;
+	x ^= x >> 31;
+	return x;
 }
 
 #define MP_H1_PREFETCH_MIN 4096 // a smaller mp_lvlb_t::h1 is not prefetched

@@ -7,13 +7,7 @@
 
 static inline mp_fp_t mp_pn_hash_fp(mp_fp_t v)
 {
-	uint64_t x = v;
-	x ^= x >> 30;
-	x *= 0xbf58476d1ce4e5b9ULL;
-	x ^= x >> 27;
-	x *= 0x94d049bb133111ebULL;
-	x ^= x >> 31;
-	return (mp_fp_t)x;
+	return (mp_fp_t)mp_hash64(v);
 }
 
 // Set the two fingerprints of new phrase id1 at level l1, given the fingerprints of the symbols in its canonical form
@@ -44,7 +38,7 @@ static inline uint64_t mp_pn_gap_hash0(uint8_t fa, uint8_t fb, const mp_fp_t *f)
 	return XXH3_64bits(x, sizeof(x));
 }
 
-static int32_t mp_pn_strand0(uint64_t len, const uint8_t *str)
+int32_t mp_pn_strand0(uint64_t len, const uint8_t *str)
 {
 	uint64_t j;
 	for (j = 0; j < (len + 1) >> 1; ++j) {

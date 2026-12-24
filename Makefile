@@ -60,7 +60,7 @@ format.o: mppriv.h minipan.h zgram.h bytesmap.h bpa.h kommon.h
 kommon.o: kommon.h
 kthread.o: kthread.h
 main.o: mppriv.h minipan.h zgram.h bytesmap.h bpa.h kommon.h ketopt.h
-mapidx.o: mppriv.h minipan.h zgram.h bytesmap.h bpa.h kommon.h
+mapidx.o: mppriv.h minipan.h zgram.h bytesmap.h bpa.h kommon.h xxh-lite.h
 merge.o: mppriv.h minipan.h zgram.h bytesmap.h bpa.h kommon.h xxh-lite.h
 minigz.o: minigz.h
 misc.o: mppriv.h minipan.h zgram.h bytesmap.h bpa.h kommon.h

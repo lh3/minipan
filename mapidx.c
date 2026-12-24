@@ -3,7 +3,6 @@
 #include "mppriv.h"
 #include "bpa.h"
 #include "kommon.h"
-#include "kthread.h"
 #include "xxh-lite.h"
 
 static int32_t *group_head_by_level(int32_t n_str, mp_strhead_t *head, int32_t *nh_acc)
@@ -63,7 +62,49 @@ static void mp_midx_cal_lvl_off(const mp_raw_t *r, int32_t min_len, const bpa_t 
 		lvl_off[i] = lvl_off[i-1] + lvl_cnt[i-1];
 }
 
-mp_midx_t *mp_midx_index(const mp_iopt_t *io, const mp_raw_t *r, int32_t n_thread)
+static void mp_midx_index_seed(const mp_iopt_t *io, const mp_raw_t *r, mp_midx_t *g)
+{
+	int32_t i;
+	uint64_t *h64_prev = 0, *buf;
+	buf = kom_calloc(uint64_t, io->max_len);
+	for (i = 1; i < r->n_lvl; ++i) {
+		const mp_lvlr_t *l = &r->lvl[i];
+		mp_lvlm_t *m = &g->lvl[i];
+		uint64_t j, t, n = l->off.sz - 1;
+		uint64_t *h64_curr = kom_malloc(uint64_t, n);
+		m->h64_pos = kom_malloc(mp128_t, m->n_front);
+		for (j = 0, t = 0; j < n; ++j) {
+			uint64_t k, st, en, h64;
+			st = bpa_get(&l->off, j);
+			en = bpa_get(&l->off, j + 1);
+			if (i == 1) {
+				uint8_t *buf1 = (uint8_t*)buf;
+				if (en - st > io->max_len) continue;
+				for (k = st; k < en; ++k)
+					buf1[k - st] = bpa_get(&l->a, k);
+				h64 = XXH3_64bits(buf1, en - st);
+			} else {
+				if (mp_raw_len(r, i, j) > io->max_len) continue;
+				for (k = st; k < en; ++k) {
+					uint64_t x = bpa_get(&l->a, k);
+					buf[k - st] = (x&1)? mp_hash64(h64_prev[x>>1]) : h64_prev[x>>1];
+				}
+				h64 = XXH3_64bits(buf, 8 * (en - st));
+			}
+			h64_curr[j] = h64;
+			if (m->n_front > 0 && (m->is_seed[j>>6]>>(j&0x3f)&1)) {
+				mp128_t *p = &m->h64_pos[t];
+				p->x = h64, p->y = m->pos[t++];
+			}
+		}
+		free(h64_prev);
+		h64_prev = h64_curr;
+	}
+	free(h64_prev);
+	free(buf);
+}
+
+mp_midx_t *mp_midx_index(const mp_iopt_t *io, const mp_raw_t *r)
 {
 	uint64_t *prev = 0, n_node;
 	int32_t i, *str_by_lvl, acc_head[MP_LVL_MAX];
@@ -199,7 +240,6 @@ mp_midx_t *mp_midx_index(const mp_iopt_t *io, const mp_raw_t *r, int32_t n_threa
 	}
 	free(prev);
 	free(str_by_lvl);
-
-	// TODO: collate mp_midx_t::lvl[] after destroying mp_raw_t (not in this function)
+	mp_midx_index_seed(io, r, g);
 	return g;
 }
