@@ -378,7 +378,6 @@ void mp_midx_destroy(mp_midx_t *g)
 	if (g == 0) return;
 	free(g->str_len); free(g->str_label); free(g->labels);
 	free(g->seed_idx); free(g->seed);
-	free(g->up);
-	if (g->n_up > 0) free(g->off.a);
+	free(g->up); free(g->off.a);
 	free(g);
 }

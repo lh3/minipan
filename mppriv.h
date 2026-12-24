@@ -170,6 +170,10 @@ mp_phrase_set_t *mp_uniq_seq(const mp_raw_t *r, const mp_set_t *s, int32_t n_thr
 mp_midx_t *mp_midx_index(const mp_iopt_t *io, mp_raw_t *r, int32_t free_raw);
 void mp_midx_destroy(mp_midx_t *g);
 
+// in format.c
+int32_t mp_midx_write(const char *fn, const mp_midx_t *g);
+mp_midx_t *mp_midx_read(const char *fn);
+
 // auxiliary small functions
 
 static inline uint8_t mp_pn_comp0(uint8_t a)

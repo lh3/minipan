@@ -396,15 +396,16 @@ int main_uniq(int argc, char *argv[])
 int main_mapidx(int argc, char *argv[])
 {
 	ketopt_t o = KETOPT_INIT;
-	int c, n_thread = MP_DEFAULT_THREAD;
-	int32_t i;
+	int c, n_thread = MP_DEFAULT_THREAD, ret = 0;
+	char *fn_out = 0, *fn_buf = 0;
 	mp_raw_t *d;
 	mp_midx_t *g;
 	mp_iopt_t io;
 	mp_iopt_init(&io);
-	while ((c = ketopt(&o, argc, argv, 1, "t:l:", 0)) >= 0) {
+	while ((c = ketopt(&o, argc, argv, 1, "t:l:o:", 0)) >= 0) {
 		if (c == 't') n_thread = atoi(o.arg);
 		else if (c == 'l') io.min_len = atoi(o.arg);
+		else if (c == 'o') fn_out = o.arg;
 	}
 	if (n_thread < 1) n_thread = 1;
 	if (argc - o.ind < 1) {
@@ -412,16 +413,30 @@ int main_mapidx(int argc, char *argv[])
 		fprintf(stderr, "Options:\n");
 		fprintf(stderr, "  -t INT        number of threads [%d]\n", n_thread);
 		fprintf(stderr, "  -l INT        min phrase length [%d]\n", io.min_len);
+		fprintf(stderr, "  -o FILE       output file name [<in>.mpm]\n");
 		return 1;
+	}
+	if (fn_out == 0) {
+		if (strcmp(argv[o.ind], "-") == 0) {
+			fprintf(stderr, "ERROR: option `-o' is required when reading from stdin\n");
+			return 1;
+		}
+		fn_buf = kom_malloc(char, strlen(argv[o.ind]) + 5);
+		sprintf(fn_buf, "%s.mpm", argv[o.ind]);
+		fn_out = fn_buf;
 	}
 	d = mp_read(argv[o.ind], n_thread);
 	if (d == 0) {
 		fprintf(stderr, "[E::%s] failed to open archive '%s'\n", __func__, argv[o.ind]);
+		free(fn_buf);
 		return 1;
 	}
 	g = mp_midx_index(&io, d, 1); // d is destroyed here
-	for (i = 0; i <= g->n_lvl; ++i)
-		printf("%d\t%ld\n", i, (long)g->lvl_off[i]);
+	if (mp_midx_write(fn_out, g) < 0) {
+		fprintf(stderr, "[E::%s] failed to write mapping index '%s'\n", __func__, fn_out);
+		ret = 1;
+	}
 	mp_midx_destroy(g);
-	return 0;
+	free(fn_buf);
+	return ret;
 }

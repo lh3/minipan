@@ -8,6 +8,7 @@
 
 #define MP_RAW_MAGIC "MPR\1"
 #define MP_ZGRAM_MAGIC "MPZ\1"
+#define MP_MIDX_MAGIC "MPM\1"
 
 /*******************
  * Shared routines *
@@ -338,4 +339,145 @@ mp_raw_t *mp_read(const char *fn, int32_t n_thread)
 		return d;
 	}
 	return 0;
+}
+
+/*****************
+ * Mapping index *
+ *****************/
+
+int32_t mp_midx_write(const char *fn, const mp_midx_t *g)
+{
+	FILE *fp;
+	uint8_t zero[8];
+	int32_t ret = 0, pad = 0;
+	int64_t l_labels8;
+	uint64_t z, off_meta, n_off64, n_idx;
+
+	fp = fn && strcmp(fn, "-")? fopen(fn, "wb") : stdout;
+	if (fp == 0) return -1;
+	memset(zero, 0, 8);
+	l_labels8 = (g->l_labels + 7) / 8 * 8;
+	z = 1ULL<<8 | sizeof(mp_fp_t); // 1 for XXH3_64bits
+	off_meta = (uint64_t)g->off.sz<<8 | g->off.b;
+	n_off64 = bpa_n64(g->off.b, g->off.sz);
+	n_idx = 1ULL << g->seed_pre;
+
+	fwrite(MP_MIDX_MAGIC, 1, 4, fp);
+	fwrite(&g->id_shift, 4, 1, fp);
+	fwrite(&z, 8, 1, fp);
+	fwrite(&g->n_lvl, 4, 1, fp);
+	fwrite(&g->n_str, 4, 1, fp);
+	fwrite(&g->seed_pre, 4, 1, fp);
+	fwrite(&pad, 4, 1, fp);
+	fwrite(&l_labels8, 8, 1, fp);
+	fwrite(&g->n_up, 8, 1, fp);
+	fwrite(&g->n_seed, 8, 1, fp);
+	fwrite(&off_meta, 8, 1, fp);
+
+	if (g->n_lvl > 0) fwrite(g->lvl_off, 8, (size_t)g->n_lvl + 1, fp);
+	if (g->l_labels > 0) fwrite(g->labels, 1, g->l_labels, fp);
+	if (l_labels8 > g->l_labels)
+		fwrite(zero, 1, l_labels8 - g->l_labels, fp);
+	if (g->n_str > 0) fwrite(g->str_len, 8, g->n_str, fp);
+	if (n_off64 > 0) fwrite(g->off.a, 8, n_off64, fp);
+	if (g->n_up > 0) fwrite(g->up, 8, g->n_up, fp);
+	fwrite(g->seed_idx, 8, n_idx, fp);
+	if (g->n_seed > 0) fwrite(g->seed, sizeof(mp_seed_t), g->n_seed, fp);
+
+	if (ferror(fp)) ret = -1;
+	if (fp == stdout) {
+		if (fflush(fp) != 0) ret = -1;
+	} else {
+		if (fclose(fp) != 0) ret = -1;
+	}
+	return ret;
+}
+
+static mp_midx_t *mp_midx_read_body(FILE *fp)
+{
+	mp_midx_t *g;
+	int32_t pad;
+	uint64_t z, off_meta, n_off64, n_idx, i;
+
+	g = kom_calloc(mp_midx_t, 1);
+	if (fread(&g->id_shift, 4, 1, fp) != 1 ||
+	    fread(&z, 8, 1, fp) != 1 ||
+	    fread(&g->n_lvl, 4, 1, fp) != 1 ||
+	    fread(&g->n_str, 4, 1, fp) != 1 ||
+	    fread(&g->seed_pre, 4, 1, fp) != 1 ||
+	    fread(&pad, 4, 1, fp) != 1 ||
+	    fread(&g->l_labels, 8, 1, fp) != 1 ||
+	    fread(&g->n_up, 8, 1, fp) != 1 ||
+	    fread(&g->n_seed, 8, 1, fp) != 1 ||
+	    fread(&off_meta, 8, 1, fp) != 1) goto fail_midx;
+
+	if (z != (1ULL<<8 | sizeof(mp_fp_t))) goto fail_midx;
+	if (g->id_shift < 1 || g->id_shift > 63) goto fail_midx;
+	if (g->n_lvl < 0 || g->n_lvl >= MP_LVL_MAX) goto fail_midx;
+	if (g->n_str < 0 || g->l_labels < 0) goto fail_midx;
+	if (g->seed_pre < 1 || g->seed_pre > 30) goto fail_midx;
+	if ((off_meta & 0xff) > 64) goto fail_midx;
+
+	if (g->n_lvl > 0 && fread(g->lvl_off, 8, (size_t)g->n_lvl + 1, fp) != (size_t)g->n_lvl + 1)
+		goto fail_midx;
+	if (g->l_labels > 0) {
+		g->labels = kom_malloc(char, g->l_labels);
+		if (fread(g->labels, 1, g->l_labels, fp) != (size_t)g->l_labels) goto fail_midx;
+	}
+	if (g->n_str > 0) {
+		const char *p, *end;
+		if (g->l_labels <= 0 || g->labels[g->l_labels - 1] != 0) goto fail_midx;
+		g->str_label = kom_calloc(char*, g->n_str);
+		for (i = 0, p = g->labels, end = g->labels + g->l_labels; i < (uint64_t)g->n_str; ++i) {
+			if (p >= end) goto fail_midx;
+			g->str_label[i] = (char*)p;
+			p += strlen(p) + 1;
+		}
+		if (p > end) goto fail_midx;
+		g->str_len = kom_malloc(int64_t, g->n_str);
+		if (fread(g->str_len, 8, g->n_str, fp) != (size_t)g->n_str) goto fail_midx;
+	}
+
+	if (g->n_up == 0) {
+		if (off_meta != 0) goto fail_midx;
+	} else {
+		uint64_t off_b = off_meta & 0xff, off_sz = off_meta >> 8;
+		if (off_b == 0 || off_sz != g->lvl_off[g->n_lvl] + 1) goto fail_midx;
+		n_off64 = bpa_n64((int32_t)off_b, off_sz);
+		bpa_init(&g->off, (int32_t)off_b, off_sz);
+		if (n_off64 > 0 && fread(g->off.a, 8, n_off64, fp) != n_off64) goto fail_midx;
+	}
+	if (g->n_up > 0) {
+		g->up = kom_malloc(uint64_t, g->n_up);
+		if (fread(g->up, 8, g->n_up, fp) != g->n_up) goto fail_midx;
+	}
+	n_idx = 1ULL << g->seed_pre;
+	g->seed_idx = kom_malloc(uint64_t, n_idx);
+	if (fread(g->seed_idx, 8, n_idx, fp) != n_idx) goto fail_midx;
+	for (i = 0; i < n_idx; ++i) {
+		uint64_t st = g->seed_idx[i] >> 32, cnt = (uint32_t)g->seed_idx[i];
+		if (st > g->n_seed || cnt > g->n_seed - st) goto fail_midx;
+	}
+	if (g->n_seed > 0) {
+		g->seed = kom_malloc(mp_seed_t, g->n_seed);
+		if (fread(g->seed, sizeof(mp_seed_t), g->n_seed, fp) != g->n_seed) goto fail_midx;
+	}
+	return g;
+
+fail_midx:
+	mp_midx_destroy(g);
+	return 0;
+}
+
+mp_midx_t *mp_midx_read(const char *fn)
+{
+	mp_midx_t *g = 0;
+	FILE *fp;
+	char magic[4];
+	fp = fn && strcmp(fn, "-")? fopen(fn, "rb") : stdin;
+	if (fp == 0) return 0;
+	if (fread(magic, 1, 4, fp) == 4 && memcmp(magic, MP_MIDX_MAGIC, 4) == 0)
+		g = mp_midx_read_body(fp);
+	if (fp != stdin) fclose(fp);
+	return g;
 }
