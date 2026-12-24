@@ -157,3 +157,17 @@ void mp_set_destroy(mp_set_t *s)
 	mp_strmap_destroy(s->h);
 	free(s);
 }
+
+/*****************
+ * Miscellaneous *
+ *****************/
+
+char **mp_label_split(int32_t n_str, char *labels)
+{
+	char **s, *p;
+	int32_t i;
+	s = kom_calloc(char*, n_str);
+	for (i = 0, p = labels; i < n_str; ++i)
+		s[i] = p, p += strlen(p) + 1;
+	return s;
+}

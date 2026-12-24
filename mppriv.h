@@ -96,13 +96,15 @@ typedef struct {
 } mp_seed_t;
 
 typedef struct {
-	int32_t id_shift, n_lvl, seed_pre;
+	int32_t id_shift, n_lvl, n_str, seed_pre;
 	uint64_t lvl_off[MP_LVL_MAX];
 	uint64_t n_up, *up;
 	bpa_t off;
 	uint64_t n_seed;
 	mp_seed_t *seed;
 	uint64_t *seed_idx;
+	int64_t l_labels;
+	char *labels, **str_label;
 } mp_midx_t;
 
 /*********************
@@ -157,6 +159,8 @@ int32_t mp_zgram_parse_reg(const mp_zgram_t *z, mp_zgram_buf_t *buf, const char 
 mp_set_t *mp_set_init(int32_t n_str, const mp_strhead_t *head);
 void mp_set_destroy(mp_set_t *s);
 
+char **mp_label_split(int32_t n_str, char *labels);
+
 // in count.c
 bpa_t *mp_count(const mp_raw_t *r, int32_t bit, const mp_set_t *s, int32_t sid);
 bpa_t *mp_count_uniq(const mp_raw_t *r, const mp_set_t *s, int32_t n_thread);
@@ -164,6 +168,7 @@ mp_phrase_set_t *mp_uniq_seq(const mp_raw_t *r, const mp_set_t *s, int32_t n_thr
 
 // in mapidx.c
 mp_midx_t *mp_midx_index(const mp_iopt_t *io, mp_raw_t *r, int32_t free_raw);
+void mp_midx_destroy(mp_midx_t *g);
 
 // auxiliary small functions
 

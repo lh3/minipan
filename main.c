@@ -422,5 +422,6 @@ int main_mapidx(int argc, char *argv[])
 	g = mp_midx_index(&io, d, 1); // d is destroyed here
 	for (i = 0; i <= g->n_lvl; ++i)
 		printf("%d\t%ld\n", i, (long)g->lvl_off[i]);
+	mp_midx_destroy(g);
 	return 0;
 }
