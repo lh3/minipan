@@ -291,9 +291,11 @@ mp_midx_t *mp_midx_index_collate(mp_midx_pre_t *g, int32_t seed_pre) // NB: g is
 	}
 	h->seed_pre = seed_pre >= 8? seed_pre : mp_ceil_log2_u64(h->n_seed / MP_DEFAULT_SEED_DENSITY);
 	if (h->seed_pre > MP_DEFAULT_MAX_SEED_PRE) h->seed_pre = MP_DEFAULT_MAX_SEED_PRE;
+	if (h->seed_pre < 8) h->seed_pre = 8;
 
 	// collate off
-	bpa_init(&h->off, mp_ceil_log2_u64(h->n_up + 1), n_off + 1);
+	if (n_off > 0)
+		bpa_init(&h->off, mp_ceil_log2_u64(h->n_up + 1), n_off + 1);
 	for (i = 1, t = s = 0; i < g->n_lvl; ++i) {
 		mp_lvlm_t *m = &g->lvl[i];
 		uint64_t j, n = m->off.sz? m->off.sz - 1 : 0;
@@ -304,13 +306,15 @@ mp_midx_t *mp_midx_index_collate(mp_midx_pre_t *g, int32_t seed_pre) // NB: g is
 		s += n, t += m->n_up;
 		free(m->off.a);
 	}
-	bpa_set0(&h->off, s, t);
+	if (n_off > 0)
+		bpa_set0(&h->off, s, t);
 
 	// collate up
 	h->up = kom_malloc(uint64_t, h->n_up);
 	for (i = 1, t = 0; i < g->n_lvl; ++i) {
 		mp_lvlm_t *m = &g->lvl[i];
-		memcpy(&h->up[t], m->up, m->n_up * 8);
+		if (m->n_up > 0)
+			memcpy(&h->up[t], m->up, m->n_up * 8);
 		t += m->n_up;
 		free(m->up);
 	}
@@ -319,7 +323,8 @@ mp_midx_t *mp_midx_index_collate(mp_midx_pre_t *g, int32_t seed_pre) // NB: g is
 	seed = kom_malloc(mp128_t, h->n_seed);
 	for (i = 1, t = 0; i < g->n_lvl; ++i) {
 		mp_lvlm_t *m = &g->lvl[i];
-		memcpy(&seed[t], m->h64_pos, m->n_front * 8);
+		if (m->n_front > 0)
+			memcpy(&seed[t], m->h64_pos, m->n_front * sizeof(mp128_t));
 		t += m->n_front;
 		free(m->h64_pos);
 	}
@@ -329,7 +334,7 @@ mp_midx_t *mp_midx_index_collate(mp_midx_pre_t *g, int32_t seed_pre) // NB: g is
 	h->seed = kom_malloc(mp_seed_t, h->n_seed);
 	h->seed_idx = kom_calloc(uint64_t, 1ULL<<h->seed_pre);
 	for (t = 0; t < h->n_seed; ++t) {
-		h->seed[t].h32 = (uint32_t)seed[t].x;
+		h->seed[t].h32 = (uint32_t)(seed[t].x >> (shift - 32));
 		h->seed[t].hi = seed[t].y >> 32;
 		h->seed[t].lo = (uint32_t)seed[t].y;
 	}
