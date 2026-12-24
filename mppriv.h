@@ -91,10 +91,13 @@ typedef struct {
  * Mapping index *
  *****************/
 
-typedef struct {
+typedef struct { // only used during indexing
+	uint64_t n_front;
 	uint64_t n_a;
 	uint64_t *a;
 	bpa_t off;
+	uint64_t *is_seed; // seed frontier, a bit array of size n_phrase
+	uint64_t *pos; // seed position of size n_front
 } mp_lvlm_t;
 
 typedef struct {
