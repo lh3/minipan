@@ -397,19 +397,21 @@ int main_mapidx(int argc, char *argv[])
 {
 	ketopt_t o = KETOPT_INIT;
 	int c, n_thread = MP_DEFAULT_THREAD;
-	int32_t min_len = 31, i;
+	int32_t i;
 	mp_raw_t *d;
 	mp_midx_t *g;
+	mp_iopt_t io;
+	mp_iopt_init(&io);
 	while ((c = ketopt(&o, argc, argv, 1, "t:l:", 0)) >= 0) {
 		if (c == 't') n_thread = atoi(o.arg);
-		else if (c == 'l') min_len = atoi(o.arg);
+		else if (c == 'l') io.min_len = atoi(o.arg);
 	}
 	if (n_thread < 1) n_thread = 1;
 	if (argc - o.ind < 1) {
 		fprintf(stderr, "Usage: minipan %s [options] <idx.mp[rz]>\n", argv[0]);
 		fprintf(stderr, "Options:\n");
 		fprintf(stderr, "  -t INT        number of threads [%d]\n", n_thread);
-		fprintf(stderr, "  -l INT        min phrase length [%d]\n", min_len);
+		fprintf(stderr, "  -l INT        min phrase length [%d]\n", io.min_len);
 		return 1;
 	}
 	d = mp_read(argv[o.ind], n_thread);
@@ -417,7 +419,7 @@ int main_mapidx(int argc, char *argv[])
 		fprintf(stderr, "[E::%s] failed to open archive '%s'\n", __func__, argv[o.ind]);
 		return 1;
 	}
-	g = mp_midx_index(d, min_len);
+	g = mp_midx_index(&io, d, n_thread);
 	for (i = 0; i <= d->n_lvl; ++i)
 		printf("%d\t%ld\n", i, (long)g->lvl_off[i]);
 	mp_raw_destroy(d);

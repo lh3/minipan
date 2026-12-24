@@ -61,7 +61,7 @@ static void mp_midx_cal_lvl_off(const mp_raw_t *r, int32_t min_len, const bpa_t 
 		lvl_off[i] = lvl_off[i-1] + lvl_cnt[i-1];
 }
 
-mp_midx_t *mp_midx_index(const mp_raw_t *r, int32_t min_len)
+mp_midx_t *mp_midx_index(const mp_iopt_t *io, const mp_raw_t *r, int32_t n_thread)
 {
 	uint64_t *prev = 0, n_node;
 	int32_t i, *str_by_lvl, acc_head[MP_LVL_MAX];
@@ -69,8 +69,9 @@ mp_midx_t *mp_midx_index(const mp_raw_t *r, int32_t min_len)
 	bpa_t *up_cnt;
 
 	g = kom_calloc(mp_midx_t, 1);
+	g->n_lvl = r->n_lvl;
 	up_cnt = mp_midx_count_up(r);
-	mp_midx_cal_lvl_off(r, min_len, up_cnt, g->lvl_off);
+	mp_midx_cal_lvl_off(r, io->min_len, up_cnt, g->lvl_off);
 	n_node = g->lvl_off[r->n_lvl];
 	i = mp_ceil_log2_u64(n_node + r->n_str);
 	g->id_shift = 64 - (i > 0? i : 1);
@@ -98,7 +99,7 @@ mp_midx_t *mp_midx_index(const mp_raw_t *r, int32_t min_len)
 		// calculate n_off and turn cut_off[] to offset in m->a
 		for (j = 0, n_off = 0, m->n_a = 0; j < n0; ++j) {
 			assert(cnt_off[j] > 0); // when we include string heads, every count should be non-zero
-			if (cnt_off[j] > 1 && mp_raw_len(r, i, j) >= min_len) {
+			if (cnt_off[j] > 1 && mp_raw_len(r, i, j) >= io->min_len) {
 				uint64_t t = cnt_off[j];
 				cnt_off[j] = m->n_a, m->n_a += t, ++n_off;
 			} else cnt_off[j] = (uint32_t)-1;
@@ -119,14 +120,15 @@ mp_midx_t *mp_midx_index(const mp_raw_t *r, int32_t min_len)
 		}
 		for (j = 0; j < n1; ++j) { // from the parent level
 			uint64_t o, st, en, off = 0;
-			if (mp_raw_len(r, i + 1, j) < min_len) continue;
+			int32_t n_short = 0;
+			if (mp_raw_len(r, i + 1, j) < io->min_len) continue;
 			st = bpa_get(&l1->off, j);
 			en = bpa_get(&l1->off, j + 1);
 			for (o = st; o < en; ++o) {
 				uint64_t k, len0, off5, off5_pre, rev_pre, off5_rel, e;
 				k = bpa_get(&l1->a, o); // id0<<1|rev
 				len0 = mp_raw_len(r, i, k>>1); // length of id0
-				if (len0 < min_len) { off += len0; continue; } // cut_off[k>>1]==(uint32_t)-1; no need to set curr[k>>1] as it is not used later
+				if (len0 < io->min_len) { off += len0; ++n_short; continue; } // cut_off[k>>1]==(uint32_t)-1; no need to set curr[k>>1] as it is not used later
 				off5 = k&1? off + len0 : off; // offset of the 5'-end of id0
 				off5_pre = (prev[j] & ((1ULL<<g->id_shift) - 1)) >> 1; // 5'-end offset of the parent node
 				rev_pre = prev[j] & 1; // strand of the parent node
@@ -135,6 +137,8 @@ mp_midx_t *mp_midx_index(const mp_raw_t *r, int32_t min_len)
 				if (cnt_off[k>>1] == (uint32_t)-1) curr[k>>1] = e;
 				else m->a[cnt_off[k>>1]++] = e;
 				off += len0;
+			}
+			if (n_short > 0) { // phrase (i+1, j) is in F; TODO
 			}
 		}
 		for (j = 0, t = g->lvl_off[i]; j < n0; ++j) // populate curr[] with multiple parents
