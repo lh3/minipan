@@ -3,6 +3,8 @@
 #include "mppriv.h"
 #include "bpa.h"
 #include "kommon.h"
+#include "kthread.h"
+#include "xxh-lite.h"
 
 static int32_t *group_head_by_level(int32_t n_str, mp_strhead_t *head, int32_t *nh_acc)
 {
@@ -61,12 +63,49 @@ static void mp_midx_cal_lvl_off(const mp_raw_t *r, int32_t min_len, const bpa_t 
 		lvl_off[i] = lvl_off[i-1] + lvl_cnt[i-1];
 }
 
+typedef struct {
+	uint32_t n, m;
+	mp128_t *a;
+	uint8_t *s[2];
+} mp_sfbuf_t;
+
+typedef struct {
+	int32_t l, blk_size;
+	const mp_raw_t *r;
+	mp_sfbuf_t *buf;
+	const uint64_t *sf, *prev;
+} mp_sfaux_t;
+
+static void worker_collect_seed(void *data, long i, int tid)
+{
+	mp_sfaux_t *aux = (mp_sfaux_t*)data;
+	mp_sfbuf_t *buf = &aux->buf[tid];
+	uint64_t n_phrase = aux->r->lvl[aux->l].off.sz - 1;
+	uint64_t j, st = i * aux->blk_size, en = st + aux->blk_size;
+	en = en < n_phrase? en : n_phrase;
+	for (j = st; j < en; ++j) {
+		uint32_t len, k, w;
+		mp128_t *p;
+		if ((aux->sf[j>>6]>>(j&0x3f)&1) == 0) continue;
+		len = mp_raw_len(aux->r, aux->l, j);
+		mp_raw_extract_nt_core(aux->r, aux->l, j, 0, len, 0, buf->s[0]);
+		for (k = 0; k < len; ++k) // reverse complement
+			buf->s[1][len - k - 1] = mp_pn_comp0(buf->s[0][k]);
+		w = memcmp(buf->s[0], buf->s[1], len) <= 0? 0 : 1;
+		kom_grow(mp128_t, buf->a, buf->n, buf->m);
+		p = &buf->a[buf->n++];
+		p->x = XXH3_64bits(buf->s[w], len);
+		p->y = aux->prev[j];
+	}
+}
+
 mp_midx_t *mp_midx_index(const mp_iopt_t *io, const mp_raw_t *r, int32_t n_thread)
 {
 	uint64_t *prev = 0, n_node;
 	int32_t i, *str_by_lvl, acc_head[MP_LVL_MAX];
 	mp_midx_t *g;
 	bpa_t *up_cnt;
+	mp_sfaux_t aux;
 
 	g = kom_calloc(mp_midx_t, 1);
 	g->n_lvl = r->n_lvl;
@@ -81,11 +120,19 @@ mp_midx_t *mp_midx_index(const mp_iopt_t *io, const mp_raw_t *r, int32_t n_threa
 		free(up_cnt[i].a);
 	free(up_cnt);
 
+	memset(&aux, 0, sizeof(aux));
+	aux.r = r, aux.blk_size = 1024;
+	aux.buf = kom_calloc(mp_sfbuf_t, n_thread);
+	for (i = 0; i < n_thread; ++i) {
+		aux.buf[i].s[0] = kom_malloc(uint8_t, io->max_len * 2);
+		aux.buf[i].s[1] = aux.buf[i].s[0] + io->max_len;
+	}
+
 	for (i = r->n_lvl - 1; i >= 1; --i) {
 		const mp_lvlr_t *l0 = &r->lvl[i], *l1 = i < r->n_lvl - 1? &r->lvl[i + 1] : 0;
 		mp_lvlm_t *m = &g->lvl[i];
 		uint64_t j, n0 = l0->off.sz - 1, n1 = l1? l1->off.sz - 1 : 0, n_a1;
-		uint64_t *curr, n_off, t;
+		uint64_t *curr, n_off, t, *sf1, n_sf1;
 		uint32_t *cnt_off;
 
 		// get the full up counts
@@ -110,6 +157,7 @@ mp_midx_t *mp_midx_index(const mp_iopt_t *io, const mp_raw_t *r, int32_t n_threa
 
 		// populate m->a and compute curr
 		curr = kom_calloc(uint64_t, n0);
+		sf1 = kom_calloc(uint64_t, (n1 + 63) / 64); // seed frontier, a bit array
 		for (j = acc_head[i]; j < acc_head[i + 1]; ++j) { // from string heads
 			int32_t str_id = str_by_lvl[j];
 			uint64_t k = r->head[str_id].head >> 8;
@@ -118,10 +166,11 @@ mp_midx_t *mp_midx_index(const mp_iopt_t *io, const mp_raw_t *r, int32_t n_threa
 			if (cnt_off[k>>1] == (uint32_t)-1) curr[k>>1] = e;
 			else m->a[cnt_off[k>>1]++] = e;
 		}
-		for (j = 0; j < n1; ++j) { // from the parent level
-			uint64_t o, st, en, off = 0;
+		for (j = 0, n_sf1 = 0; j < n1; ++j) { // from the parent level
+			uint64_t o, st, en, off = 0, len1;
 			int32_t n_short = 0;
-			if (mp_raw_len(r, i + 1, j) < io->min_len) continue;
+			len1 = mp_raw_len(r, i + 1, j);
+			if (len1 < io->min_len) continue;
 			st = bpa_get(&l1->off, j);
 			en = bpa_get(&l1->off, j + 1);
 			for (o = st; o < en; ++o) {
@@ -138,13 +187,20 @@ mp_midx_t *mp_midx_index(const mp_iopt_t *io, const mp_raw_t *r, int32_t n_threa
 				else m->a[cnt_off[k>>1]++] = e;
 				off += len0;
 			}
-			if (n_short > 0) { // phrase (i+1, j) is in F; TODO
-			}
+			if (n_short > 0 && len1 <= io->max_len) // phrase (i+1, j) is in F; TODO
+				++n_sf1, sf1[j>>6] |= 1ULL<<(j&0x3f);
 		}
 		for (j = 0, t = g->lvl_off[i]; j < n0; ++j) // populate curr[] with multiple parents
 			if (cnt_off[j] != (uint32_t)-1)
 				curr[j] = mp_pack_edge(g->id_shift, t++, 0, 0);
-		free(prev);
+
+		// collect seeds
+		if (n_sf1 > 0) {
+			fprintf(stderr, "%d: %d\n", i + 1, (int)n_sf1);
+			aux.l = i + 1, aux.sf = sf1, aux.prev = prev;
+			kt_for(n_thread, worker_collect_seed, &aux, (n1 + aux.blk_size - 1) / aux.blk_size);
+		}
+		free(sf1); free(prev);
 		prev = curr;
 
 		// populate m->off
@@ -162,7 +218,12 @@ mp_midx_t *mp_midx_index(const mp_iopt_t *io, const mp_raw_t *r, int32_t n_threa
 	free(prev);
 	free(str_by_lvl);
 
-	// TODO: generate the seed table
+	// TODO: collate seeds, sort and pack them to the 12-byte encoding
+	for (i = 0; i < n_thread; ++i) { // unfinished
+		free(aux.buf[i].s[0]);
+	}
+	free(aux.buf);
+
 	// TODO: collate mp_midx_t::lvl[] after destroying mp_raw_t (not in this function)
 	return g;
 }

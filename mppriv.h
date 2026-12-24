@@ -8,6 +8,8 @@
 
 #define MP_DEFAULT_THREAD 4
 
+typedef struct { uint64_t x, y; } mp128_t;
+
 /************************
  * Grammar construction *
  ************************/
