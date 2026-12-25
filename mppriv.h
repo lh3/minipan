@@ -19,6 +19,7 @@ typedef struct { // buffer used for grammar building
 	mp_fp_t *buf; // buffer for revcomp and fingerprints
 	int64_t l_str, m_str;
 	mp_id_t *str; // level string
+	int32_t bit_bucket, bit_chunk; // for bytesmap
 } mp_pn_buf_t;
 
 typedef struct { // a phrase to find or insert with mp_put_batch()
@@ -92,19 +93,15 @@ typedef struct {
  *****************/
 
 typedef struct {
-	uint32_t h32, hi, lo;
-} mp_seed_t;
-
-typedef struct {
-	int32_t id_shift, n_lvl, n_str, seed_pre;
+	int32_t id_shift, n_lvl, n_str;
 	uint64_t lvl_off[MP_LVL_MAX];
 	uint64_t n_up, *up;
 	bpa_t off;
 	uint64_t n_seed;
-	mp_seed_t *seed;
-	uint64_t *seed_idx;
+	mp128_t *seed;
 	int64_t l_labels, *str_len;
 	char *labels, **str_label;
+	void *h;
 } mp_midx_t;
 
 /*********************
@@ -121,7 +118,7 @@ int32_t mp_put_batch(mp_lvlb_t *l, int32_t n, mp_put_t *a);
 
 // in parse-nt.c
 int32_t mp_pn_strand0(uint64_t len, const uint8_t *str);
-uint64_t mp_pn_parse(int32_t n_lvl, mp_lvlb_t *lvl, uint64_t len, const uint8_t *str);
+uint64_t mp_pn_parse(int32_t n_lvl, mp_lvlb_t *lvl, uint64_t len, const uint8_t *str, int32_t bit_bucket, int32_t bit_chunk);
 void mp_pn_phrase0(mp_pn_buf_t *pd, const uint8_t *str, uint64_t st, uint64_t en, const mp_fp_t *f0, mp_lvlb_t *l1);
 void mp_pn_phrase1(mp_pn_buf_t *pd, const mp_lvlb_t *l0, uint64_t st, uint64_t en, mp_lvlb_t *l1);
 
@@ -169,6 +166,7 @@ mp_phrase_set_t *mp_uniq_seq(const mp_raw_t *r, const mp_set_t *s, int32_t n_thr
 // in mapidx.c
 mp_midx_t *mp_midx_index(const mp_iopt_t *io, mp_raw_t *r, int32_t free_raw);
 void mp_midx_destroy(mp_midx_t *g);
+uint64_t *mp_midx_index_seed(const mp_midx_t *g, int32_t seed_pre);
 
 // in format.c
 int32_t mp_midx_write(const char *fn, const mp_midx_t *g);

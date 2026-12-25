@@ -94,7 +94,7 @@ void mp_pn_parse0(mp_pn_buf_t *pd, uint64_t len, const uint8_t *str, const mp_fp
 {
 	uint64_t i, j, i0 = 0, tab[25];
 	pd->l_str = 0;
-	if (l1->h1 == 0) l1->h1 = htb_init(2, 20);
+	if (l1->h1 == 0) l1->h1 = htb_init(pd->bit_bucket, pd->bit_chunk);
 	if (len >= 4) {
 		uint64_t h[3];
 		for (i = 0; i < 5; ++i)
@@ -217,7 +217,7 @@ int64_t mp_pn_parse1(mp_pn_buf_t *pd, const mp_lvlb_t *l0, mp_lvlb_t *l1)
 	uint64_t i, i0 = 0;
 	int64_t l_str0 = pd->l_str;
 	pd->l_str = 0;
-	if (l1->h1 == 0) l1->h1 = htb_init(2, 20);
+	if (l1->h1 == 0) l1->h1 = htb_init(pd->bit_bucket, pd->bit_chunk);
 	if (l_str0 >= 4) {
 		uint64_t h[3];
 		h[1] = mp_pn_gap_hash1(l0, pd->str[0], pd->str[1]);
@@ -243,7 +243,7 @@ int64_t mp_pn_parse1(mp_pn_buf_t *pd, const mp_lvlb_t *l0, mp_lvlb_t *l1)
 
 #define MP_PN_BATCH_SIZE   32
 #define MP_PN_STACK_BUF    256
-#define MP_PN_P0CACHE_BITS 14
+#define MP_PN_P0CACHE_BITS 12
 #define MP_PN_P0CACHE_SIZE (1U << MP_PN_P0CACHE_BITS)
 
 typedef struct {
@@ -329,7 +329,7 @@ void mp_pn_parse0_batch(mp_pn_buf_t *pd, uint64_t len, const uint8_t *str, const
 		return;
 	}
 	pd->l_str = 0;
-	if (l1->h1 == 0) l1->h1 = htb_init(2, 20);
+	if (l1->h1 == 0) l1->h1 = htb_init(pd->bit_bucket, pd->bit_chunk);
 	init_m = (int64_t)((len >> 2) + (len >> 5) + 64);
 	if (init_m > pd->m_str) {
 		pd->m_str = init_m;
@@ -544,7 +544,7 @@ int64_t mp_pn_parse1_batch(mp_pn_buf_t *pd, const mp_lvlb_t *l0, mp_lvlb_t *l1)
 	mp_pn_batch1_t b[MP_PN_BATCH_SIZE];
 
 	pd->l_str = 0;
-	if (l1->h1 == 0) l1->h1 = htb_init(2, 20);
+	if (l1->h1 == 0) l1->h1 = htb_init(pd->bit_bucket, pd->bit_chunk);
 	if (l_str0 >= 4) {
 		uint64_t h[3];
 		mp_fp_t ffa, fra, ffb, frb;
@@ -614,7 +614,7 @@ int64_t mp_pn_parse1_batch(mp_pn_buf_t *pd, const mp_lvlb_t *l0, mp_lvlb_t *l1)
  * All levels *
  **************/
 
-uint64_t mp_pn_parse(int32_t n_lvl, mp_lvlb_t *lvl, uint64_t len, const uint8_t *str)
+uint64_t mp_pn_parse(int32_t n_lvl, mp_lvlb_t *lvl, uint64_t len, const uint8_t *str, int32_t bit_bucket, int32_t bit_chunk)
 {
 	mp_pn_buf_t pd;
 	mp_fp_t f0[5];
@@ -624,6 +624,7 @@ uint64_t mp_pn_parse(int32_t n_lvl, mp_lvlb_t *lvl, uint64_t len, const uint8_t 
 	assert(n_lvl > 0);
 	mp_gen_fp0(5, f0);
 	memset(&pd, 0, sizeof(pd));
+	pd.bit_bucket = bit_bucket, pd.bit_chunk = bit_chunk;
 	mp_pn_parse0_batch(&pd, len, str, f0, &lvl[1]);
 	if (pd.l_str > 1) {
 		for (i = 2; i < n_lvl; ++i) {

@@ -11,7 +11,7 @@ htb_chunk_t *htb_chunk_init(uint32_t chunk_bit)
 {
 	htb_chunk_t *ch;
 	ch = kom_calloc(htb_chunk_t, 1);
-	ch->chunk_bit = chunk_bit > 0? chunk_bit : 24;
+	ch->chunk_bit = chunk_bit > 0? chunk_bit : 20;
 	ch->last = (uint32_t)-1;
 	return ch;
 }

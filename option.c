@@ -8,6 +8,7 @@ void mp_bopt_init(mp_bopt_t *bo)
 	bo->at = MP_AT_NT;
 	bo->fmt = MP_FMT_MPZ;
 	bo->batch_size = 4000000000ULL;
+	bo->bit_bucket = 2, bo->bit_chunk = 20;
 }
 
 void mp_zopt_init(mp_zopt_t *zo)

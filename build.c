@@ -7,7 +7,7 @@ mp_build_t *mp_build_init(mp_alphabet_t at)
 	mp_build_t *b;
 	b = kom_calloc(mp_build_t, 1);
 	b->at = at;
-	b->labels = htb_chunk_init(18);
+	b->labels = htb_chunk_init(14);
 	return b;
 }
 

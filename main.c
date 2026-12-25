@@ -421,8 +421,8 @@ int main_mapidx(int argc, char *argv[])
 			fprintf(stderr, "ERROR: option `-o' is required when reading from stdin\n");
 			return 1;
 		}
-		fn_buf = kom_malloc(char, strlen(argv[o.ind]) + 5);
-		sprintf(fn_buf, "%s.mpm", argv[o.ind]);
+		fn_buf = kom_malloc(char, strlen(argv[o.ind]) + 6);
+		snprintf(fn_buf, strlen(argv[o.ind]) + 5, "%s.mpm", argv[o.ind]);
 		fn_out = fn_buf;
 	}
 	d = mp_read(argv[o.ind], n_thread);

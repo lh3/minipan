@@ -41,7 +41,7 @@ static void worker_for_build(void *data, long i, int tid)
 	uint64_t j, x;
 	for (j = 0; j < t->l_str; ++j)
 		t->str[j] = kom_nt4_table[t->str[j]];
-	x = mp_pn_parse(MP_LVL_MAX, b->lvl, t->l_str, t->str);
+	x = mp_pn_parse(MP_LVL_MAX, b->lvl, t->l_str, t->str, s->p->opt->bit_bucket, s->p->opt->bit_chunk);
 	b->n_lvl = b->n_lvl > (x&0xff) + 1? b->n_lvl : (x&0xff) + 1;
 	mp_build_add_label(b, t->label, x);
 }
@@ -129,7 +129,7 @@ int32_t mp_build_file(const mp_bopt_t *opt, mp_build_t *b0, const char *fn)
 			if (pl.ks->seq.l == 0) continue;
 			for (i = 0; i < pl.ks->seq.l; ++i)
 				pl.ks->seq.s[i] = kom_nt4_table[(uint8_t)pl.ks->seq.s[i]];
-			x = mp_pn_parse(MP_LVL_MAX, pl.b0->lvl, pl.ks->seq.l, (uint8_t*)pl.ks->seq.s);
+			x = mp_pn_parse(MP_LVL_MAX, pl.b0->lvl, pl.ks->seq.l, (uint8_t*)pl.ks->seq.s, opt->bit_bucket, opt->bit_chunk);
 			pl.b0->n_lvl = pl.b0->n_lvl > (x&0xff) + 1? pl.b0->n_lvl : (x&0xff) + 1;
 			mp_build_add_label(pl.b0, pl.ks->name.s, x);
 		}

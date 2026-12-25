@@ -28,6 +28,7 @@ typedef struct { // option for grammar construction
 	mp_fmt_t fmt;
 	int32_t n_thread;
 	int64_t batch_size;
+	int32_t bit_bucket, bit_chunk; // to control the size of bytesmap
 } mp_bopt_t;
 
 typedef struct { // option for generating compressed grammar
