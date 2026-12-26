@@ -17,3 +17,13 @@ void mp_zopt_init(mp_zopt_t *zo)
 	zo->zstd_lvl = 3;
 	zo->blk_sz = 16384;
 }
+
+void mp_mopt_init(mp_mopt_t *mo)
+{
+	memset(mo, 0, sizeof(*mo));
+	mo->bw = 100;
+	mo->max_gap = 1000;
+	mo->min_chn_sc = 100;
+	mo->max_chn_skip = 25;
+	mo->max_chn_iter = 5000;
+}

@@ -112,6 +112,18 @@ struct mp_midx_s {
 	uint64_t *seed_idx;
 };
 
+/************
+ * Chaining *
+ ************/
+
+typedef struct {
+	uint64_t key; // qid<<33 | tid<<1 | rev
+	int64_t ts, te;
+	int64_t qs, qe;
+	int32_t score;
+	uint32_t cnt;
+} mp_hit_t;
+
 /*********************
  * Private functions *
  *********************/
@@ -207,6 +219,17 @@ static inline uint64_t mp_hash64(uint64_t x)
 	x *= 0x94d049bb133111ebULL;
 	x ^= x >> 31;
 	return x;
+}
+
+// Fast log2 approximation (from minimap2)
+static inline float mp_log2(float x) // NB: this doesn't work when x<2
+{
+	union { float f; uint32_t i; } z = { x };
+	float log_2 = ((z.i >> 23) & 255) - 128;
+	z.i &= ~(255 << 23);
+	z.i += 127 << 23;
+	log_2 += (-0.34484843f * z.f + 2.02466578f) * z.f - 0.67487759f;
+	return log_2;
 }
 
 #define MP_H1_PREFETCH_MIN 4096 // a smaller mp_lvlb_t::h1 is not prefetched

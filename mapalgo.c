@@ -1,6 +1,7 @@
 #include <assert.h>
 #include "mppriv.h"
 #include "kommon.h"
+#include "ksort.h"
 
 /********************
  * Index processing *
@@ -49,13 +50,8 @@ void mp_map_index_destroy(mp_midx_t *g)
  * Mapping *
  ***********/
 
-typedef struct {
-	uint64_t key;
-	int64_t ts, te;
-	int64_t qs, qe;
-	int32_t score;
-	uint32_t cnt:31, rev:1;
-} mp_hit_t;
+#define hit_key(a) ((a).key)
+KRADIX_SORT_INIT(mp_hit, mp_hit_t, hit_key, 8)
 
 typedef struct {
 	int32_t n, m;
@@ -69,6 +65,12 @@ static inline int32_t mp_map_level(int32_t n_lvl, const uint64_t *lvl_off, uint6
 		if (lvl_off[i] > x)
 			break;
 	return i - 1;
+}
+
+static inline int32_t lvl_cmp(int32_t n_lvl, const uint64_t *lvl_off, uint64_t x)
+{
+	int32_t l = mp_map_level(n_lvl, lvl_off, x);
+	return l < n_lvl? l : MP_LVL_MAX;
 }
 
 static uint64_t mp_map_seeding(const mp_midx_t *t, const mp_upidx_t *q, mp_mbucket_t *b) // t for target; q for query
@@ -96,12 +98,12 @@ static uint64_t mp_map_seeding(const mp_midx_t *t, const mp_upidx_t *q, mp_mbuck
 				bl = &b[lt + lq];
 				kom_grow(mp_hit_t, bl->a, bl->n, bl->m);
 				h = &bl->a[bl->n++];
-				h->key = sq->y>>q->id_shift<<32 | st->y>>t->g->id_shift;
+				h->key = sq->y>>q->id_shift<<33 | st->y>>t->g->id_shift | ((sq->y ^ st->y) & 1);
 				h->ts = st->y&1? ot - slen : ot;
 				h->te = st->y&1? ot : ot + slen;
 				h->qs = sq->y&1? oq - slen : oq;
 				h->qe = sq->y&1? oq : oq + slen;
-				h->score = slen, h->cnt = 1, h->rev = (sq->y ^ st->y) & 1;
+				h->score = slen, h->cnt = 1;
 				++n_anchor;
 			} else if (st->x > sq->x) {
 				break;
@@ -109,6 +111,19 @@ static uint64_t mp_map_seeding(const mp_midx_t *t, const mp_upidx_t *q, mp_mbuck
 		}
 	}
 	return n_anchor;
+}
+
+void mp_map_chain_level(const mp_midx_t *t, const mp_upidx_t *q, mp_mbucket_t *b, int32_t l)
+{
+	int32_t i0, i;
+	mp_mbucket_t *bl = &b[l];
+	if (bl->n == 0) return;
+	radix_sort_mp_hit(bl->a, bl->a + bl->n);
+	for (i0 = 0, i = 1; i <= bl->n; ++i) {
+		if (i == bl->n || bl->a[i0].key != bl->a[i].key) {
+			i0 = i;
+		}
+	}
 }
 
 void mp_map_grammar_chain(const mp_midx_t *t, const mp_upidx_t *q)
