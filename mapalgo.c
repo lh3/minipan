@@ -3,6 +3,12 @@
 #include "kommon.h"
 #include "ksort.h"
 
+#define hit_key(a) ((a).key)
+KRADIX_SORT_INIT(mp_hit, mp_hit_t, hit_key, 8)
+
+#define hit_te(a) ((a).te)
+KRADIX_SORT_INIT(mp_te, mp_hit_t, hit_te, 8)
+
 /********************
  * Index processing *
  ********************/
@@ -49,9 +55,6 @@ void mp_map_index_destroy(mp_midx_t *g)
 /***********
  * Mapping *
  ***********/
-
-#define hit_key(a) ((a).key)
-KRADIX_SORT_INIT(mp_hit, mp_hit_t, hit_key, 8)
 
 typedef struct {
 	int32_t n, m;
@@ -113,22 +116,42 @@ static uint64_t mp_map_seeding(const mp_midx_t *t, const mp_upidx_t *q, mp_mbuck
 	return n_anchor;
 }
 
-void mp_map_chain_level(const mp_midx_t *t, const mp_upidx_t *q, mp_mbucket_t *b, int32_t l)
+void mp_map_chain_level(const mp_mopt_t *opt, const mp_midx_t *t, const mp_upidx_t *q, mp_mbucket_t *b, int32_t l)
 {
+	uint64_t mask33 = (1ULL<<33) - 1;
 	int32_t i0, i;
 	mp_mbucket_t *bl = &b[l];
 	if (bl->n == 0) return;
 	radix_sort_mp_hit(bl->a, bl->a + bl->n);
 	for (i0 = 0, i = 1; i <= bl->n; ++i) {
 		if (i == bl->n || bl->a[i0].key != bl->a[i].key) {
+			int32_t j, sc, n_u, lt, lq;
+			uint64_t *u, u0;
+			lt = lvl_cmp(t->g->n_lvl, t->g->lvl_off, (bl->a[i0].key & mask33) >> 1);
+			lq = lvl_cmp(q->n_lvl, q->lvl_off, bl->a[i0].key >> 33);
+			if (bl->a[i0].key&1) {
+				for (j = i0; j < i; ++j) {
+					int64_t t = bl->a[j].ts;
+					bl->a[j].ts = INT64_MAX - bl->a[j].te;
+					bl->a[j].te = INT64_MAX - t;
+				}
+			}
+			radix_sort_mp_te(&bl->a[i0], &bl->a[i]);
+			sc = mp_lchain_check(opt->max_gap, opt->bw, opt->chn_gap_scale, i - i0, &bl->a[i0]);
+			if (sc < 0)
+				mp_lchain_dp(opt->max_gap, opt->bw, opt->max_chn_skip, opt->max_chn_iter, 1, opt->chn_gap_scale, i - i0, &bl->a[i0], &n_u, &u);
+			else n_u = 1, u0 = (uint64_t)sc<<32 | (i - i0), u = &u0;
 			i0 = i;
 		}
 	}
 }
 
-void mp_map_grammar_chain(const mp_midx_t *t, const mp_upidx_t *q)
+void mp_map_grammar_chain(const mp_mopt_t *opt, const mp_midx_t *t, const mp_upidx_t *q)
 {
+	int32_t i;
 	mp_mbucket_t *b;
 	b = kom_calloc(mp_mbucket_t, t->g->n_lvl + q->n_lvl + 1);
 	mp_map_seeding(t, q, b);
+	for (i = 2; i < t->g->n_lvl + q->n_lvl - 1; ++i)
+		mp_map_chain_level(opt, t, q, &b[i], i);
 }

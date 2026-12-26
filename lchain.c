@@ -204,3 +204,14 @@ void mp_lchain_dp(int max_gap, int bw, int max_skip, int max_iter, int min_sc, f
 	}
 	compact_a(n_u, u, n_v, v, a);
 }
+
+int32_t mp_lchain_check(int max_gap, int bw, float chn_pen_gap, int64_t n, const mp_hit_t *a)
+{
+	int64_t i, f = a[0].score;
+	for (i = 1; i < n; ++i) {
+		int32_t sc = comput_sc(&a[i-1], &a[i], max_gap, max_gap, bw, chn_pen_gap);
+		if (sc == INT32_MIN) return -1; // failed
+		f += sc;
+	}
+	return f;
+}

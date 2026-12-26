@@ -188,7 +188,13 @@ mp_upidx_t *mp_up_index(mp_raw_t *r, int32_t min_len, int32_t max_len, int32_t k
 mp_upidx_t *mp_up_index_strings(int32_t n_str, uint64_t *len, const char **str0, int32_t min_len, int32_t max_len);
 void mp_up_destroy(mp_upidx_t *g);
 
-// auxiliary small functions
+// in lchain.c
+void mp_lchain_dp(int max_gap, int bw, int max_skip, int max_iter, int min_sc, float chn_pen_gap, int64_t n, mp_hit_t *a, int *n_u_, uint64_t **_u);
+int32_t mp_lchain_check(int max_gap, int bw, float chn_pen_gap, int64_t n, const mp_hit_t *a);
+
+/**************************
+ * Shared small functions *
+ **************************/
 
 static inline uint8_t mp_pn_comp0(uint8_t a)
 {
@@ -202,8 +208,7 @@ static inline int mp_ceil_log2_u64(uint64_t n)
 
 static inline uint64_t mp_raw_len(const mp_raw_t *d, int32_t l, uint64_t id)
 {
-	return l == 1? bpa_get(&d->lvl[1].off, id + 1) - bpa_get(&d->lvl[1].off, id)
-	             : bpa_get(&d->lvl[l].len, id);
+	return l > 1? bpa_get(&d->lvl[l].len, id) : bpa_get(&d->lvl[1].off, id + 1) - bpa_get(&d->lvl[1].off, id);
 }
 
 static inline uint64_t mp_pack_edge(int32_t id_shift, uint64_t id, uint64_t off5, int32_t rev)

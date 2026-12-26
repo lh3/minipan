@@ -46,6 +46,7 @@ typedef struct {
 	int32_t bw, max_gap;
 	int32_t min_chn_sc;
 	int32_t max_chn_skip, max_chn_iter;
+	float chn_gap_scale;
 } mp_mopt_t;
 
 #ifdef __cplusplus
