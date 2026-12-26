@@ -100,6 +100,7 @@ struct mp_upidx_s {
 	bpa_t off;
 	uint64_t n_seed;
 	mp128_t *seed;
+	uint32_t *seed_len; // not always available
 	int64_t l_labels, *str_len;
 	char *labels, **str_label;
 	void *h;
@@ -171,10 +172,9 @@ bpa_t *mp_count_uniq(const mp_raw_t *r, const mp_set_t *s, int32_t n_thread);
 mp_phrase_set_t *mp_uniq_seq(const mp_raw_t *r, const mp_set_t *s, int32_t n_thread, int32_t min_cnt, int32_t min_len, int32_t max_len);
 
 // in upidx.c
-mp_upidx_t *mp_up_index(mp_raw_t *r, int32_t min_len, int32_t max_len, int32_t free_raw);
+mp_upidx_t *mp_up_index(mp_raw_t *r, int32_t min_len, int32_t max_len, int32_t keep_len, int32_t free_raw);
 mp_upidx_t *mp_up_index_strings(int32_t n_str, uint64_t *len, const char **str0, int32_t min_len, int32_t max_len);
 void mp_up_destroy(mp_upidx_t *g);
-uint64_t *mp_up_index_seed(const mp_upidx_t *g, int32_t seed_pre);
 
 // auxiliary small functions
 

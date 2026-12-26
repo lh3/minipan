@@ -6,8 +6,11 @@
 #include "xxh-lite.h"
 #include "ksort.h"
 
-#define mp128x_key(a) ((a).x)
-KRADIX_SORT_INIT(mp128x, mp128_t, mp128x_key, 8)
+typedef struct { uint64_t x, y, z; } mp192_t;
+
+#define keyx(a) ((a).x)
+KRADIX_SORT_INIT(mp128x, mp128_t, keyx, 8)
+KRADIX_SORT_INIT(mp192x, mp192_t, keyx, 8)
 
 static int32_t *group_head_by_level(int32_t n_str, mp_strhead_t *head, int32_t *nh_acc)
 {
@@ -73,6 +76,7 @@ typedef struct { // only used during indexing
 	bpa_t off;
 	uint64_t *is_seed; // seed frontier, a bit array of size n_phrase
 	uint64_t *pos; // seed position of size n_front
+	uint32_t *seed_len;
 	mp128_t *h64_pos; // (h64, pos) of size n_front
 } mp_lvlm_t;
 
@@ -84,7 +88,7 @@ typedef struct {
 	char *labels;
 } mp_upidx_pre_t;
 
-static void mp_up_find_seed(const mp_raw_t *r, int32_t min_len, int32_t max_len, mp_upidx_pre_t *g)
+static void mp_up_find_seed(const mp_raw_t *r, int32_t min_len, int32_t max_len, int32_t keep_len, mp_upidx_pre_t *g)
 {
 	int32_t i, max_lvl;
 	uint64_t *h64_prev = 0, *buf;
@@ -99,6 +103,7 @@ static void mp_up_find_seed(const mp_raw_t *r, int32_t min_len, int32_t max_len,
 		uint64_t j, t, *h64_curr, n = l->off.sz - 1;
 		h64_curr = kom_calloc(uint64_t, n);
 		m->h64_pos = kom_calloc(mp128_t, m->n_front);
+		m->seed_len = keep_len? kom_calloc(uint32_t, m->n_front) : 0;
 		for (j = 0, t = 0; j < n; ++j) {
 			uint64_t k, st, en, h64;
 			st = bpa_get(&l->off, j);
@@ -120,6 +125,7 @@ static void mp_up_find_seed(const mp_raw_t *r, int32_t min_len, int32_t max_len,
 			h64_curr[j] = h64;
 			if (m->n_front > 0 && (m->is_seed[j>>6]>>(j&0x3f)&1)) {
 				mp128_t *p = &m->h64_pos[t];
+				if (keep_len) m->seed_len[t] = mp_raw_len(r, i, j);
 				p->x = h64, p->y = m->pos[t++];
 			}
 		}
@@ -132,7 +138,7 @@ static void mp_up_find_seed(const mp_raw_t *r, int32_t min_len, int32_t max_len,
 	free(buf);
 }
 
-static mp_upidx_pre_t *mp_up_index_pre(const mp_raw_t *r, int32_t min_len, int32_t max_len)
+static mp_upidx_pre_t *mp_up_index_pre(const mp_raw_t *r, int32_t min_len, int32_t max_len, int32_t keep_len)
 {
 	uint64_t *prev = 0, n_node;
 	int32_t i, *str_by_lvl, acc_head[MP_LVL_MAX];
@@ -280,26 +286,11 @@ static mp_upidx_pre_t *mp_up_index_pre(const mp_raw_t *r, int32_t min_len, int32
 	}
 	free(prev);
 	free(str_by_lvl);
-	mp_up_find_seed(r, min_len, max_len, g);
+	mp_up_find_seed(r, min_len, max_len, keep_len, g);
 	return g;
 }
 
-uint64_t *mp_up_index_seed(const mp_upidx_t *g, int32_t seed_pre)
-{
-	uint64_t s, t, *seed_idx;
-	int32_t shift = 64 - seed_pre;
-	assert(seed_pre >= 1 && seed_pre <= 30);
-	seed_idx = kom_calloc(uint64_t, 1ULL<<seed_pre);
-	for (t = 1, s = 0; t <= g->n_seed; ++t) { // build seed_idx
-		if (t == g->n_seed || g->seed[s].x>>shift != g->seed[t].x>>shift) {
-			seed_idx[g->seed[s].x>>shift] = s << 32 | (t - s);
-			s = t;
-		}
-	}
-	return seed_idx;
-}
-
-static mp_upidx_t *mp_up_index_collate(mp_upidx_pre_t *g, int32_t min_len, int32_t max_len) // NB: g is destroyed here
+static mp_upidx_t *mp_up_index_collate(mp_upidx_pre_t *g, int32_t min_len, int32_t max_len, int32_t keep_len) // NB: g is destroyed here
 {
 	int32_t i;
 	uint64_t n_off, t, s;
@@ -346,31 +337,46 @@ static mp_upidx_t *mp_up_index_collate(mp_upidx_pre_t *g, int32_t min_len, int32
 
 	// collate seed
 	h->seed = kom_malloc(mp128_t, h->n_seed);
+	h->seed_len = keep_len? kom_malloc(uint32_t, h->n_seed) : 0;
 	for (i = 1, t = 0; i < g->n_lvl; ++i) {
 		mp_lvlm_t *m = &g->lvl[i];
-		if (m->n_front > 0)
+		if (m->n_front > 0) {
 			memcpy(&h->seed[t], m->h64_pos, m->n_front * sizeof(mp128_t));
+			if (keep_len) memcpy(&h->seed_len[t], m->seed_len, m->n_front * 4);
+		}
 		t += m->n_front;
 		free(m->h64_pos);
+		free(m->seed_len);
 	}
-	if (h->n_seed > 1)
-		radix_sort_mp128x(h->seed, h->seed + h->n_seed);
+	if (h->n_seed > 1) {
+		if (keep_len) {
+			mp192_t *tmp = kom_calloc(mp192_t, h->n_seed);
+			for (t = 0; t < h->n_seed; ++t)
+				tmp[t].x = h->seed[t].x, tmp[t].y = h->seed[t].y, tmp[t].z = h->seed_len[t];
+			radix_sort_mp192x(tmp, tmp + h->n_seed);
+			for (t = 0; t < h->n_seed; ++t)
+				h->seed[t].x = tmp[t].x, h->seed[t].y = tmp[t].y, h->seed_len[t] = tmp[t].z;
+			free(tmp);
+		} else {
+			radix_sort_mp128x(h->seed, h->seed + h->n_seed);
+		}
+	}
 	free(g);
 	return h;
 }
 
-mp_upidx_t *mp_up_index(mp_raw_t *r, int32_t min_len, int32_t max_len, int32_t free_raw)
+mp_upidx_t *mp_up_index(mp_raw_t *r, int32_t min_len, int32_t max_len, int32_t keep_len, int32_t free_raw)
 {
-	mp_upidx_pre_t *g = mp_up_index_pre(r, min_len, max_len);
+	mp_upidx_pre_t *g = mp_up_index_pre(r, min_len, max_len, keep_len);
 	if (free_raw) mp_raw_destroy(r);
-	return mp_up_index_collate(g, min_len, max_len);
+	return mp_up_index_collate(g, min_len, max_len, keep_len);
 }
 
 void mp_up_destroy(mp_upidx_t *g)
 {
 	if (g == 0) return;
 	free(g->str_len); free(g->str_label); free(g->labels);
-	free(g->seed); free(g->up); free(g->off.a);
+	free(g->seed); free(g->seed_len); free(g->up); free(g->off.a);
 	free(g);
 }
 
@@ -399,5 +405,5 @@ mp_upidx_t *mp_up_index_strings(int32_t n_str, uint64_t *len, const char **str0,
 	}
 	free(str);
 	r = mp_raw_from_build(b, 1); // b is freed here
-	return mp_up_index(r, min_len, max_len, 1); // r is freed here
+	return mp_up_index(r, min_len, max_len, 1, 1); // r is freed here
 }

@@ -1,13 +1,24 @@
+#include <assert.h>
 #include "mppriv.h"
 #include "kommon.h"
 
-static inline int32_t mp_map_level(int32_t n_lvl, const uint64_t *lvl_off, uint64_t x)
+/********************
+ * Index processing *
+ ********************/
+
+uint64_t *mp_map_index_seed(const mp_upidx_t *g, int32_t seed_pre)
 {
-	int32_t i;
-	for (i = 0; i <= n_lvl; ++i)
-		if (lvl_off[i] > x)
-			break;
-	return i - 1;
+	uint64_t s, t, *seed_idx;
+	int32_t shift = 64 - seed_pre;
+	assert(seed_pre >= 1 && seed_pre <= 30);
+	seed_idx = kom_calloc(uint64_t, 1ULL<<seed_pre);
+	for (t = 1, s = 0; t <= g->n_seed; ++t) { // build seed_idx
+		if (t == g->n_seed || g->seed[s].x>>shift != g->seed[t].x>>shift) {
+			seed_idx[g->seed[s].x>>shift] = s << 32 | (t - s);
+			s = t;
+		}
+	}
+	return seed_idx;
 }
 
 mp_midx_t *mp_map_index_load(const char *fn, int32_t seed_pre)
@@ -23,7 +34,7 @@ mp_midx_t *mp_map_index_load(const char *fn, int32_t seed_pre)
 		if (seed_pre > 26) seed_pre = 26;
 	}
 	g2->seed_pre = seed_pre;
-	g2->seed_idx = mp_up_index_seed(g, seed_pre);
+	g2->seed_idx = mp_map_index_seed(g, seed_pre);
 	return g2;
 }
 
@@ -34,6 +45,75 @@ void mp_map_index_destroy(mp_midx_t *g)
 	free(g);
 }
 
-void mp_map_grammar_chain(const mp_midx_t *g0, const mp_upidx_t *g1)
+/***********
+ * Mapping *
+ ***********/
+
+typedef struct {
+	uint64_t key;
+	int64_t ts, te;
+	int64_t qs, qe;
+	int32_t score;
+	uint32_t cnt:31, rev:1;
+} mp_hit_t;
+
+typedef struct {
+	int32_t n, m;
+	mp_hit_t *a;
+} mp_mbucket_t;
+
+static inline int32_t mp_map_level(int32_t n_lvl, const uint64_t *lvl_off, uint64_t x)
 {
+	int32_t i;
+	for (i = 0; i <= n_lvl; ++i)
+		if (lvl_off[i] > x)
+			break;
+	return i - 1;
+}
+
+static uint64_t mp_map_seeding(const mp_midx_t *t, const mp_upidx_t *q, mp_mbucket_t *b) // t for target; q for query
+{
+	int32_t shift = 64 - t->seed_pre;
+	uint64_t i, n_anchor = 0, offmask_g = (1ULL<<t->g->id_shift) - 1, offmask_q = (1ULL<<q->id_shift) - 1;
+	if (q->n_seed == 0) return 0;
+	assert(q->seed_len);
+	for (i = 0; i < q->n_seed; ++i) {
+		const mp128_t *sq = &q->seed[i];
+		uint64_t x = t->seed_idx[sq->x >> shift];
+		uint32_t j, off = x>>32, n = (uint32_t)x;
+		for (j = 0; j < n; ++j) {
+			const mp128_t *st = &t->g->seed[off + j];
+			if (sq->x == st->x) {
+				uint32_t slen = q->seed_len[i];
+				int32_t lt, lq;
+				mp_hit_t *h;
+				mp_mbucket_t *bl;
+				int64_t ot = (st->y&offmask_g)>>1, oq = (sq->y&offmask_q)>>1;
+				if ((st->y&1) && ot < slen)
+					continue; // may happen under hash collision
+				lt = mp_map_level(t->g->n_lvl, t->g->lvl_off, st->y>>t->g->id_shift);
+				lq = mp_map_level(q->n_lvl, q->lvl_off, sq->y>>q->id_shift);
+				bl = &b[lt + lq];
+				kom_grow(mp_hit_t, bl->a, bl->n, bl->m);
+				h = &bl->a[bl->n++];
+				h->key = sq->y>>q->id_shift<<32 | st->y>>t->g->id_shift;
+				h->ts = st->y&1? ot - slen : ot;
+				h->te = st->y&1? ot : ot + slen;
+				h->qs = sq->y&1? oq - slen : oq;
+				h->qe = sq->y&1? oq : oq + slen;
+				h->score = slen, h->cnt = 1, h->rev = (sq->y ^ st->y) & 1;
+				++n_anchor;
+			} else if (st->x > sq->x) {
+				break;
+			}
+		}
+	}
+	return n_anchor;
+}
+
+void mp_map_grammar_chain(const mp_midx_t *t, const mp_upidx_t *q)
+{
+	mp_mbucket_t *b;
+	b = kom_calloc(mp_mbucket_t, t->g->n_lvl + q->n_lvl + 1);
+	mp_map_seeding(t, q, b);
 }
