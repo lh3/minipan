@@ -92,7 +92,7 @@ typedef struct {
  * Mapping index *
  *****************/
 
-typedef struct {
+struct mp_upidx_s {
 	int32_t id_shift, n_lvl, n_str;
 	int32_t min_len, max_len;
 	uint64_t lvl_off[MP_LVL_MAX];
@@ -103,7 +103,7 @@ typedef struct {
 	int64_t l_labels, *str_len;
 	char *labels, **str_label;
 	void *h;
-} mp_midx_t;
+};
 
 /*********************
  * Private functions *
@@ -164,15 +164,11 @@ bpa_t *mp_count(const mp_raw_t *r, int32_t bit, const mp_set_t *s, int32_t sid);
 bpa_t *mp_count_uniq(const mp_raw_t *r, const mp_set_t *s, int32_t n_thread);
 mp_phrase_set_t *mp_uniq_seq(const mp_raw_t *r, const mp_set_t *s, int32_t n_thread, int32_t min_cnt, int32_t min_len, int32_t max_len);
 
-// in mapidx.c
-mp_midx_t *mp_midx_index(mp_raw_t *r, int32_t min_len, int32_t max_len, int32_t free_raw);
-mp_midx_t *mp_midx_index_strings(int32_t n_str, uint64_t *len, const char **str0, int32_t min_len, int32_t max_len);
-void mp_midx_destroy(mp_midx_t *g);
-uint64_t *mp_midx_index_seed(const mp_midx_t *g, int32_t seed_pre);
-
-// in format.c
-int32_t mp_midx_write(const char *fn, const mp_midx_t *g);
-mp_midx_t *mp_midx_read(const char *fn);
+// in upidx.c
+mp_upidx_t *mp_up_index(mp_raw_t *r, int32_t min_len, int32_t max_len, int32_t free_raw);
+mp_upidx_t *mp_up_index_strings(int32_t n_str, uint64_t *len, const char **str0, int32_t min_len, int32_t max_len);
+void mp_up_destroy(mp_upidx_t *g);
+uint64_t *mp_up_index_seed(const mp_upidx_t *g, int32_t seed_pre);
 
 // auxiliary small functions
 

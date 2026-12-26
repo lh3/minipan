@@ -42,7 +42,6 @@ static void worker_for_build(void *data, long i, int tid)
 	for (j = 0; j < t->l_str; ++j)
 		t->str[j] = kom_nt4_table[t->str[j]];
 	x = mp_pn_parse(MP_LVL_MAX, b->lvl, t->l_str, t->str, s->p->opt->bit_bucket, s->p->opt->bit_chunk);
-	b->n_lvl = b->n_lvl > (x&0xff) + 1? b->n_lvl : (x&0xff) + 1;
 	mp_build_add_label(b, t->label, x);
 }
 

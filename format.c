@@ -345,7 +345,7 @@ mp_raw_t *mp_read(const char *fn, int32_t n_thread)
  * Mapping index *
  *****************/
 
-int32_t mp_midx_write(const char *fn, const mp_midx_t *g)
+int32_t mp_up_write(const char *fn, const mp_upidx_t *g)
 {
 	FILE *fp;
 	uint8_t zero[8];
@@ -391,12 +391,12 @@ int32_t mp_midx_write(const char *fn, const mp_midx_t *g)
 	return ret;
 }
 
-static mp_midx_t *mp_midx_read_body(FILE *fp)
+static mp_upidx_t *mp_up_read_body(FILE *fp)
 {
-	mp_midx_t *g;
+	mp_upidx_t *g;
 	uint64_t z, off_meta, n_off64, i;
 
-	g = kom_calloc(mp_midx_t, 1);
+	g = kom_calloc(mp_upidx_t, 1);
 	if (fread(&g->id_shift, 4, 1, fp) != 1 ||
 	    fread(&z, 8, 1, fp) != 1 ||
 	    fread(&g->n_lvl, 4, 1, fp) != 1 ||
@@ -454,19 +454,19 @@ static mp_midx_t *mp_midx_read_body(FILE *fp)
 	return g;
 
 fail_midx:
-	mp_midx_destroy(g);
+	mp_up_destroy(g);
 	return 0;
 }
 
-mp_midx_t *mp_midx_read(const char *fn)
+mp_upidx_t *mp_up_read(const char *fn)
 {
-	mp_midx_t *g = 0;
+	mp_upidx_t *g = 0;
 	FILE *fp;
 	char magic[4];
 	fp = fn && strcmp(fn, "-")? fopen(fn, "rb") : stdin;
 	if (fp == 0) return 0;
 	if (fread(magic, 1, 4, fp) == 4 && memcmp(magic, MP_MIDX_MAGIC, 4) == 0)
-		g = mp_midx_read_body(fp);
+		g = mp_up_read_body(fp);
 	if (fp != stdin) fclose(fp);
 	return g;
 }

@@ -23,6 +23,9 @@ typedef struct mp_build_s mp_build_t;
 struct mp_raw_s;
 typedef struct mp_raw_s mp_raw_t;
 
+struct mp_upidx_s;
+typedef struct mp_upidx_s mp_upidx_t;
+
 typedef struct { // option for grammar construction
 	mp_alphabet_t at;
 	mp_fmt_t fmt;
@@ -54,6 +57,8 @@ int32_t mp_raw_write(const char *fn, const mp_raw_t *d);
 mp_raw_t *mp_raw_read(const char *fn);
 void *mp_read_core(const char *fn, mp_fmt_t *fmt);
 mp_raw_t *mp_read(const char *fn, int32_t n_thread);
+int32_t mp_up_write(const char *fn, const mp_upidx_t *g);
+mp_upidx_t *mp_up_read(const char *fn);
 
 // in merge.c
 void mp_build_merge(mp_build_t *b, const mp_raw_t *d);
