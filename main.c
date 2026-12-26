@@ -7,6 +7,7 @@
 
 int main_build(int argc, char *argv[]);
 int main_mapidx(int argc, char *argv[]);
+int main_map(int argc, char *argv[]);
 int main_extract(int argc, char *argv[]);
 int main_merge(int argc, char *argv[]);
 int main_uniq(int argc, char *argv[]);
@@ -19,6 +20,7 @@ static int usage(FILE *fp, int is_long)
 	fprintf(fp, "Commands:\n");
 	fprintf(fp, "  build      build archive\n");
 	fprintf(fp, "  mapidx     index an archive for mapping\n");
+	fprintf(fp, "  map        read mapping (no base alignment)\n");
 	fprintf(fp, "  merge      merge archives\n");
 	fprintf(fp, "  convert    convert or normalize an archive\n");
 	fprintf(fp, "  stat       print archive statistics\n");
@@ -35,6 +37,7 @@ int main(int argc, char *argv[])
 	if (argc == 1) return usage(stdout, 0);
 	else if (strcmp(argv[1], "build") == 0 || strcmp(argv[1], "b") == 0) ret = main_build(argc-1, argv+1);
 	else if (strcmp(argv[1], "mapidx") == 0) ret = main_mapidx(argc-1, argv+1);
+	else if (strcmp(argv[1], "map") == 0 || strcmp(argv[1], "m") == 0) ret = main_map(argc-1, argv+1);
 	else if (strcmp(argv[1], "extract") == 0 || strcmp(argv[1], "e") == 0) ret = main_extract(argc-1, argv+1);
 	else if (strcmp(argv[1], "merge") == 0 || strcmp(argv[1], "m") == 0) ret = main_merge(argc-1, argv+1);
 	else if (strcmp(argv[1], "convert") == 0) ret = main_convert(argc-1, argv+1);
