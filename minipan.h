@@ -26,6 +26,9 @@ typedef struct mp_raw_s mp_raw_t;
 struct mp_upidx_s;
 typedef struct mp_upidx_s mp_upidx_t;
 
+struct mp_midx_s;
+typedef struct mp_midx_s mp_midx_t;
+
 typedef struct { // option for grammar construction
 	mp_alphabet_t at;
 	mp_fmt_t fmt;
@@ -65,6 +68,10 @@ void mp_build_merge(mp_build_t *b, const mp_raw_t *d);
 
 // in norm.c
 void mp_norm(mp_raw_t *d);
+
+// in mapalgo.c
+mp_midx_t *mp_map_index_load(const char *fn, int32_t seed_pre);
+void mp_map_index_destroy(mp_midx_t *g);
 
 #ifdef __cplusplus
 }

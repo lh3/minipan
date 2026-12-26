@@ -105,6 +105,12 @@ struct mp_upidx_s {
 	void *h;
 };
 
+struct mp_midx_s {
+	int32_t seed_pre;
+	mp_upidx_t *g;
+	uint64_t *seed_idx;
+};
+
 /*********************
  * Private functions *
  *********************/
