@@ -397,14 +397,13 @@ int main_mapidx(int argc, char *argv[])
 {
 	ketopt_t o = KETOPT_INIT;
 	int c, n_thread = MP_DEFAULT_THREAD, ret = 0;
+	int32_t min_len = 31, max_len = 1024;
 	char *fn_out = 0, *fn_buf = 0;
 	mp_raw_t *d;
 	mp_midx_t *g;
-	mp_iopt_t io;
-	mp_iopt_init(&io);
 	while ((c = ketopt(&o, argc, argv, 1, "t:l:o:", 0)) >= 0) {
 		if (c == 't') n_thread = atoi(o.arg);
-		else if (c == 'l') io.min_len = atoi(o.arg);
+		else if (c == 'l') min_len = atoi(o.arg);
 		else if (c == 'o') fn_out = o.arg;
 	}
 	if (n_thread < 1) n_thread = 1;
@@ -412,7 +411,7 @@ int main_mapidx(int argc, char *argv[])
 		fprintf(stderr, "Usage: minipan %s [options] <idx.mp[rz]>\n", argv[0]);
 		fprintf(stderr, "Options:\n");
 		fprintf(stderr, "  -t INT        number of threads [%d]\n", n_thread);
-		fprintf(stderr, "  -l INT        min phrase length [%d]\n", io.min_len);
+		fprintf(stderr, "  -l INT        min phrase length [%d]\n", min_len);
 		fprintf(stderr, "  -o FILE       output file name [<in>.mpm]\n");
 		return 1;
 	}
@@ -431,7 +430,7 @@ int main_mapidx(int argc, char *argv[])
 		free(fn_buf);
 		return 1;
 	}
-	g = mp_midx_index(&io, d, 1); // d is destroyed here
+	g = mp_midx_index(d, min_len, max_len, 1); // d is destroyed here
 	if (mp_midx_write(fn_out, g) < 0) {
 		fprintf(stderr, "[E::%s] failed to write mapping index '%s'\n", __func__, fn_out);
 		ret = 1;

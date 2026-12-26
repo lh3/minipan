@@ -36,10 +36,6 @@ typedef struct { // option for generating compressed grammar
 	int32_t blk_sz;
 } mp_zopt_t;
 
-typedef struct { // option for generating mapping index
-	int32_t min_len, max_len;
-} mp_iopt_t;
-
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -47,7 +43,6 @@ extern "C" {
 // in option.c
 void mp_bopt_init(mp_bopt_t *bo);
 void mp_zopt_init(mp_zopt_t *zo);
-void mp_iopt_init(mp_iopt_t *io);
 
 // in rawgram.c
 int32_t mp_raw_label2idx(const mp_raw_t *d, const char *label);

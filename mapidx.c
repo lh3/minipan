@@ -84,7 +84,7 @@ typedef struct {
 	char *labels;
 } mp_midx_pre_t;
 
-static void mp_midx_find_seed(const mp_iopt_t *io, const mp_raw_t *r, mp_midx_pre_t *g)
+static void mp_midx_find_seed(const mp_raw_t *r, int32_t min_len, int32_t max_len, mp_midx_pre_t *g)
 {
 	int32_t i, max_lvl;
 	uint64_t *h64_prev = 0, *buf;
@@ -92,7 +92,7 @@ static void mp_midx_find_seed(const mp_iopt_t *io, const mp_raw_t *r, mp_midx_pr
 		if (g->lvl[i].n_front > 0) break;
 	if (i == 0) return; // no seeds
 	max_lvl = i;
-	buf = kom_calloc(uint64_t, io->max_len);
+	buf = kom_calloc(uint64_t, max_len);
 	for (i = 1; i <= max_lvl; ++i) {
 		const mp_lvlr_t *l = &r->lvl[i];
 		mp_lvlm_t *m = &g->lvl[i];
@@ -105,12 +105,12 @@ static void mp_midx_find_seed(const mp_iopt_t *io, const mp_raw_t *r, mp_midx_pr
 			en = bpa_get(&l->off, j + 1);
 			if (i == 1) {
 				uint8_t *buf1 = (uint8_t*)buf;
-				if (en - st > io->max_len) continue;
+				if (en - st > max_len) continue;
 				for (k = st; k < en; ++k)
 					buf1[k - st] = bpa_get(&l->a, k);
 				h64 = XXH3_64bits(buf1, en - st);
 			} else {
-				if (mp_raw_len(r, i, j) > io->max_len) continue;
+				if (mp_raw_len(r, i, j) > max_len) continue;
 				for (k = st; k < en; ++k) {
 					uint64_t x = bpa_get(&l->a, k);
 					buf[k - st] = (x&1)? mp_hash64(h64_prev[x>>1]) : h64_prev[x>>1];
@@ -132,7 +132,7 @@ static void mp_midx_find_seed(const mp_iopt_t *io, const mp_raw_t *r, mp_midx_pr
 	free(buf);
 }
 
-static mp_midx_pre_t *mp_midx_index_pre(const mp_iopt_t *io, const mp_raw_t *r)
+static mp_midx_pre_t *mp_midx_index_pre(const mp_raw_t *r, int32_t min_len, int32_t max_len)
 {
 	uint64_t *prev = 0, n_node;
 	int32_t i, *str_by_lvl, acc_head[MP_LVL_MAX];
@@ -154,7 +154,7 @@ static mp_midx_pre_t *mp_midx_index_pre(const mp_iopt_t *io, const mp_raw_t *r)
 	}
 
 	up_cnt = mp_midx_count_up(r);
-	mp_midx_cal_lvl_off(r, io->min_len, up_cnt, g->lvl_off);
+	mp_midx_cal_lvl_off(r, min_len, up_cnt, g->lvl_off);
 	n_node = g->lvl_off[r->n_lvl];
 	i = mp_ceil_log2_u64(n_node + r->n_str);
 	g->id_shift = 64 - (i > 0? i : 1);
@@ -182,7 +182,7 @@ static mp_midx_pre_t *mp_midx_index_pre(const mp_iopt_t *io, const mp_raw_t *r)
 		// calculate n_off and turn cut_off[] to offset in m->a
 		for (j = 0, n_off = 0, m->n_up = 0; j < n0; ++j) {
 			assert(cnt_off[j] > 0); // when we include string heads, every count should be non-zero
-			if (cnt_off[j] > 1 && mp_raw_len(r, i, j) >= io->min_len) {
+			if (cnt_off[j] > 1 && mp_raw_len(r, i, j) >= min_len) {
 				uint64_t t = cnt_off[j];
 				cnt_off[j] = m->n_up, m->n_up += t, ++n_off;
 			} else cnt_off[j] = (uint32_t)-1;
@@ -206,14 +206,14 @@ static mp_midx_pre_t *mp_midx_index_pre(const mp_iopt_t *io, const mp_raw_t *r)
 			uint64_t o, st, en, off = 0, len1;
 			int32_t n_short = 0;
 			len1 = mp_raw_len(r, i + 1, j);
-			if (len1 < io->min_len) continue;
+			if (len1 < min_len) continue;
 			st = bpa_get(&l1->off, j);
 			en = bpa_get(&l1->off, j + 1);
 			for (o = st; o < en; ++o) {
 				uint64_t k, len0, off5, off5_pre, rev_pre, off5_rel, e;
 				k = bpa_get(&l1->a, o); // id0<<1|rev
 				len0 = mp_raw_len(r, i, k>>1); // length of id0
-				if (len0 < io->min_len) { off += len0; ++n_short; continue; } // cut_off[k>>1]==(uint32_t)-1; no need to set curr[k>>1] as it is not used later
+				if (len0 < min_len) { off += len0; ++n_short; continue; } // cut_off[k>>1]==(uint32_t)-1; no need to set curr[k>>1] as it is not used later
 				off5 = k&1? off + len0 : off; // offset of the 5'-end of id0
 				off5_pre = (prev[j] & ((1ULL<<g->id_shift) - 1)) >> 1; // 5'-end offset of the parent node
 				rev_pre = prev[j] & 1; // strand of the parent node
@@ -223,7 +223,7 @@ static mp_midx_pre_t *mp_midx_index_pre(const mp_iopt_t *io, const mp_raw_t *r)
 				else m->up[cnt_off[k>>1]++] = e;
 				off += len0;
 			}
-			if (n_short > 0 && len1 <= io->max_len) // phrase (i+1, j) is in F
+			if (n_short > 0 && len1 <= max_len) // phrase (i+1, j) is in F
 				++n_sf1, sf1[j>>6] |= 1ULL<<(j&0x3f);
 		}
 		for (j = 0, t = g->lvl_off[i]; j < n0; ++j) // populate curr[] with multiple parents
@@ -262,7 +262,7 @@ static mp_midx_pre_t *mp_midx_index_pre(const mp_iopt_t *io, const mp_raw_t *r)
 		mp_lvlm_t *m = &g->lvl[1];
 		for (j = k = 0; j < n0; ++j) {
 			uint64_t len = mp_raw_len(r, 1, j);
-			if (len >= io->min_len && len <= io->max_len)
+			if (len >= min_len && len <= max_len)
 				++k;
 		}
 		if (k > 0) {
@@ -271,7 +271,7 @@ static mp_midx_pre_t *mp_midx_index_pre(const mp_iopt_t *io, const mp_raw_t *r)
 			m->pos = kom_malloc(uint64_t, k);
 			for (j = k = 0; j < n0; ++j) {
 				uint64_t len = mp_raw_len(r, 1, j);
-				if (len >= io->min_len && len <= io->max_len) {
+				if (len >= min_len && len <= max_len) {
 					m->is_seed[j>>6] |= 1ULL << (j&0x3f);
 					m->pos[k++] = prev[j];
 				}
@@ -280,7 +280,7 @@ static mp_midx_pre_t *mp_midx_index_pre(const mp_iopt_t *io, const mp_raw_t *r)
 	}
 	free(prev);
 	free(str_by_lvl);
-	mp_midx_find_seed(io, r, g);
+	mp_midx_find_seed(r, min_len, max_len, g);
 	return g;
 }
 
@@ -299,13 +299,14 @@ uint64_t *mp_midx_index_seed(const mp_midx_t *g, int32_t seed_pre)
 	return seed_idx;
 }
 
-static mp_midx_t *mp_midx_index_collate(mp_midx_pre_t *g) // NB: g is destroyed here
+static mp_midx_t *mp_midx_index_collate(mp_midx_pre_t *g, int32_t min_len, int32_t max_len) // NB: g is destroyed here
 {
 	int32_t i;
 	uint64_t n_off, t, s;
 	mp_midx_t *h;
 
 	h = kom_calloc(mp_midx_t, 1);
+	h->min_len = min_len, h->max_len = max_len;
 	h->id_shift = g->id_shift, h->n_lvl = g->n_lvl, h->n_str = g->n_str;
 	h->l_labels = g->l_labels, h->labels = g->labels, h->str_len = g->str_len;
 	h->str_label = mp_label_split(h->n_str, h->labels);
@@ -358,11 +359,11 @@ static mp_midx_t *mp_midx_index_collate(mp_midx_pre_t *g) // NB: g is destroyed 
 	return h;
 }
 
-mp_midx_t *mp_midx_index(const mp_iopt_t *io, mp_raw_t *r, int32_t free_raw)
+mp_midx_t *mp_midx_index(mp_raw_t *r, int32_t min_len, int32_t max_len, int32_t free_raw)
 {
-	mp_midx_pre_t *g = mp_midx_index_pre(io, r);
+	mp_midx_pre_t *g = mp_midx_index_pre(r, min_len, max_len);
 	if (free_raw) mp_raw_destroy(r);
-	return mp_midx_index_collate(g);
+	return mp_midx_index_collate(g, min_len, max_len);
 }
 
 void mp_midx_destroy(mp_midx_t *g)
@@ -371,4 +372,30 @@ void mp_midx_destroy(mp_midx_t *g)
 	free(g->str_len); free(g->str_label); free(g->labels);
 	free(g->seed); free(g->up); free(g->off.a);
 	free(g);
+}
+
+mp_midx_t *mp_midx_index_strings(int32_t n_str, uint64_t *len, const char **str0, int32_t min_len, int32_t max_len)
+{
+	uint64_t i, head, max = 0;
+	int32_t j, bit_chunk;
+	uint8_t *str;
+	mp_build_t *b;
+	mp_raw_t *r;
+	for (j = 0; j < n_str; ++j)
+		max = max > len[j]? max : len[j];
+	str = kom_malloc(uint8_t, max);
+	b = mp_build_init(MP_AT_NT);
+	bit_chunk = mp_ceil_log2_u64(max);
+	if (bit_chunk < 14) bit_chunk = 14;
+	for (j = 0; j < n_str; ++j) {
+		char name[20];
+		for (i = 0; i < len[j]; ++i)
+			str[i] = kom_nt4_table[(uint8_t)str0[j][i]];
+		head = mp_pn_parse(MP_LVL_MAX, b->lvl, len[j], str, 0, bit_chunk);
+		snprintf(name, 19, "set#0#%d", j + 1);
+		mp_build_add_label(b, name, head);
+	}
+	free(str);
+	r = mp_raw_from_build(b, 1); // b is freed here
+	return mp_midx_index(r, min_len, max_len, 1); // r is freed here
 }

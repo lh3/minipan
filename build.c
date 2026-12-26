@@ -29,6 +29,7 @@ void mp_build_add_label(mp_build_t *b, const char *label, uint64_t head)
 	uint64_t y = htb_chunk_alloc_offset(b->labels, len + 1);
 	uint8_t *t = htb_chunk_offset2ptr(b->labels, y);
 	mp_strhead_t *p;
+	if (b->n_lvl < (head&0xff) + 1) b->n_lvl = (head&0xff) + 1;
 	memcpy(t, label, len + 1);
 	kom_grow(mp_strhead_t, b->head, b->n_str, b->m_str);
 	p = &b->head[b->n_str++];

@@ -130,7 +130,6 @@ int32_t mp_build_file(const mp_bopt_t *opt, mp_build_t *b0, const char *fn)
 			for (i = 0; i < pl.ks->seq.l; ++i)
 				pl.ks->seq.s[i] = kom_nt4_table[(uint8_t)pl.ks->seq.s[i]];
 			x = mp_pn_parse(MP_LVL_MAX, pl.b0->lvl, pl.ks->seq.l, (uint8_t*)pl.ks->seq.s, opt->bit_bucket, opt->bit_chunk);
-			pl.b0->n_lvl = pl.b0->n_lvl > (x&0xff) + 1? pl.b0->n_lvl : (x&0xff) + 1;
 			mp_build_add_label(pl.b0, pl.ks->name.s, x);
 		}
 	} else { // multi-threaded mode

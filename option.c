@@ -17,10 +17,3 @@ void mp_zopt_init(mp_zopt_t *zo)
 	zo->zstd_lvl = 3;
 	zo->blk_sz = 16384;
 }
-
-void mp_iopt_init(mp_iopt_t *io)
-{
-	memset(io, 0, sizeof(*io));
-	io->min_len = 31;
-	io->max_len = 1024;
-}

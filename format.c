@@ -366,6 +366,8 @@ int32_t mp_midx_write(const char *fn, const mp_midx_t *g)
 	fwrite(&z, 8, 1, fp);
 	fwrite(&g->n_lvl, 4, 1, fp);
 	fwrite(&g->n_str, 4, 1, fp);
+	fwrite(&g->min_len, 4, 1, fp);
+	fwrite(&g->max_len, 4, 1, fp);
 	fwrite(&l_labels8, 8, 1, fp);
 	fwrite(&g->n_up, 8, 1, fp);
 	fwrite(&g->n_seed, 8, 1, fp);
@@ -399,6 +401,8 @@ static mp_midx_t *mp_midx_read_body(FILE *fp)
 	    fread(&z, 8, 1, fp) != 1 ||
 	    fread(&g->n_lvl, 4, 1, fp) != 1 ||
 	    fread(&g->n_str, 4, 1, fp) != 1 ||
+	    fread(&g->min_len, 4, 1, fp) != 1 ||
+	    fread(&g->max_len, 4, 1, fp) != 1 ||
 	    fread(&g->l_labels, 8, 1, fp) != 1 ||
 	    fread(&g->n_up, 8, 1, fp) != 1 ||
 	    fread(&g->n_seed, 8, 1, fp) != 1 ||
