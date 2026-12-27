@@ -123,6 +123,7 @@ typedef struct {
 	int32_t score;
 	uint32_t cnt;
 	int32_t id, parent;
+	int32_t subsc, n_sub;
 } mp_hit_t;
 
 /*********************

@@ -3,11 +3,16 @@
 #include "kommon.h"
 #include "ksort.h"
 
+#define mp64_key(a) (a)
+KRADIX_SORT_INIT(mp64, uint64_t, mp64_key, 8)
+
 #define hit_key(a) ((a).key)
 KRADIX_SORT_INIT(mp_hit, mp_hit_t, hit_key, 8)
 
 #define hit_te(a) ((a).te)
 KRADIX_SORT_INIT(mp_te, mp_hit_t, hit_te, 8)
+
+void radix_sort_mp128x(mp128_t *st, mp128_t *en);
 
 /********************
  * Index processing *
@@ -50,6 +55,141 @@ void mp_map_index_destroy(mp_midx_t *g)
 	mp_up_destroy(g->g);
 	free(g->seed_idx);
 	free(g);
+}
+
+/**********************************
+ * Set primary and secondary hits *
+ **********************************/
+
+#define MP_PARENT_UNSET   (-1)
+#define MP_PARENT_TMP_PRI (-2)
+
+static int update_sub(mp_hit_t *ri, mp_hit_t *rp, float mask_level, int mask_len, int sub_diff, int uncov_len)
+{
+	int si = ri->qs, ei = ri->qe, sj = rp->qs, ej = rp->qe, min, max, ol;
+	if (ej <= si || sj >= ei) return 0;
+	min = ej - sj < ei - si? ej - sj : ei - si;
+	max = ej - sj > ei - si? ej - sj : ei - si;
+	ol = ej <= si || sj >= ei? 0 : (ej < ei? ej : ei) - (sj > si? sj : si);
+	if ((double)ol / min - (double)uncov_len / max > mask_level && uncov_len <= mask_len) {
+		int cnt_sub = 0, sci = ri->score;
+		ri->parent = rp->parent;
+		rp->subsc = rp->subsc > sci? rp->subsc : sci;
+		if (cnt_sub) ++rp->n_sub;
+		return 1;
+	} else return 0;
+}
+
+void mp_set_parent(float mask_level, int mask_len, int n, mp_hit_t *r, int sub_diff, int hard_mask_level)
+{ // TODO: re-examine the logic for variable-length seeds
+	int i, j, k, *w;
+	uint64_t *cov;
+	if (n <= 0) return;
+	for (i = 0; i < n; ++i) r[i].id = i;
+	cov = kom_malloc(uint64_t, n);
+	w = kom_malloc(int, n);
+	w[0] = 0, r[0].parent = 0;
+	for (i = 1, k = 1; i < n; ++i) {
+		mp_hit_t *ri = &r[i];
+		int si = ri->qs, ei = ri->qe, n_cov = 0, uncov_len = 0, max_ol, max_j, n_par = 0;
+		if (hard_mask_level) goto skip_uncov;
+		for (j = 0; j < k; ++j) {
+			const mp_hit_t *rp = &r[w[j]];
+			int sj = rp->qs, ej = rp->qe;
+			if (ej <= si || sj >= ei) continue;
+			if (sj < si) sj = si;
+			if (ej > ei) ej = ei;
+			cov[n_cov++] = (uint64_t)sj<<32 | ej;
+		}
+		if (n_cov == 0) {
+			goto add_primary;
+		} else {
+			int j, x = si;
+			radix_sort_mp64(cov, cov + n_cov);
+			for (j = 0; j < n_cov; ++j) {
+				if ((int)(cov[j]>>32) > x) uncov_len += (cov[j]>>32) - x;
+				x = (int32_t)cov[j] > x? (int32_t)cov[j] : x;
+			}
+			if (ei > x) uncov_len += ei - x;
+		}
+skip_uncov:
+		for (j = 0, max_ol = 0, max_j = -1; j < k; ++j) { // find the parent with the maximum overlap
+			const mp_hit_t *rp = &r[w[j]];
+			int sj = rp->qs, ej = rp->qe;
+			int ol = ej <= si || sj >= ei? 0 : (ej < ei? ej : ei) - (sj > si? sj : si);
+			if (max_ol < ol) max_ol = ol, max_j = j;
+		}
+		if (max_j >= 0) {
+			n_par += update_sub(ri, &r[w[max_j]], mask_level, mask_len, sub_diff, uncov_len);
+			for (j = 0; j < k && n_par == 0; ++j) // if no parent found on the longest overlap, try more
+				n_par += update_sub(ri, &r[w[j]], mask_level, mask_len, sub_diff, uncov_len);
+		}
+add_primary:
+		if (n_par == 0) w[k++] = i, ri->parent = i, ri->n_sub = 0;
+	}
+	free(cov);
+	free(w);
+}
+
+void mp_sync_hits(int n_regs, mp_hit_t *regs)
+{
+	int *tmp, i, max_id = -1, n_tmp;
+	if (n_regs <= 0) return;
+	for (i = 0; i < n_regs; ++i)
+		max_id = max_id > regs[i].id? max_id : regs[i].id;
+	n_tmp = max_id + 1;
+	tmp = kom_malloc(int, n_tmp);
+	for (i = 0; i < n_tmp; ++i) tmp[i] = -1;
+	for (i = 0; i < n_regs; ++i)
+		if (regs[i].id >= 0) tmp[regs[i].id] = i;
+	for (i = 0; i < n_regs; ++i) {
+		mp_hit_t *r = &regs[i];
+		r->id = i;
+		if (r->parent == MP_PARENT_TMP_PRI)
+			r->parent = i;
+		else if (r->parent >= 0 && tmp[r->parent] >= 0)
+			r->parent = tmp[r->parent];
+		else r->parent = MP_PARENT_UNSET;
+	}
+	free(tmp);
+}
+
+void mp_select_sub(float pri_ratio, int min_diff, int best_n, int *n_, mp_hit_t *r)
+{
+	if (pri_ratio > 0.0f && *n_ > 0) {
+		uint64_t mask33 = (1ULL<<33) - 1;
+		int i, k, n = *n_, n_2nd = 0;
+		uint8_t *keep = kom_calloc(uint8_t, n);
+		for (i = 0; i < n; ++i) {
+			int p = r[i].parent;
+			if (p == i) {
+				keep[i] = 1;
+			} else if ((r[i].score >= r[p].score * pri_ratio || r[i].score + min_diff >= r[p].score) && n_2nd < best_n) {
+				if (!(r[i].qs == r[p].qs && r[i].qe == r[p].qe && (r[i].key&mask33) == (r[p].key&mask33) && r[i].ts == r[p].ts && r[i].te == r[p].te))
+					keep[i] = 1, ++n_2nd;
+			}
+		}
+		for (i = k = 0; i < n; ++i)
+			if (keep[i]) r[k++] = r[i];
+		free(keep);
+		if (k != n) mp_sync_hits(k, r);
+		*n_ = k;
+	}
+}
+
+static void mp_sort_hit_by_key(int32_t n, mp_hit_t *a)
+{
+	int32_t i;
+	mp_hit_t *b;
+	mp128_t *tmp = kom_malloc(mp128_t, n);
+	for (i = 0; i < n; ++i)
+		tmp[i].x = a[i].key, tmp[i].y = i;
+	radix_sort_mp128x(tmp, tmp + n);
+	b = kom_malloc(mp_hit_t, n);
+	for (i = 0; i < n; ++i)
+		b[i] = a[tmp[i].y];
+	memcpy(a, b, n * sizeof(mp_hit_t));
+	free(b); free(tmp);
 }
 
 /***********
@@ -148,7 +288,7 @@ static void mp_map_chain_level(const mp_mopt_t *opt, const mp_midx_t *t, const m
 	int32_t i0, i, k;
 	mp_mbucket_t *bl = &b[l];
 	if (bl->n == 0) return;
-	radix_sort_mp_hit(bl->a, bl->a + bl->n); // TODO: faster if sort mp128_t and then reconstruct
+	mp_sort_hit_by_key(bl->n, bl->a);
 	for (i0 = 0, i = 1, k = 0; i <= bl->n; ++i) {
 		if (i == bl->n || bl->a[i0].key != bl->a[i].key) {
 			int32_t j, sc, n_u;
