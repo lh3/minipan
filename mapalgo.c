@@ -62,6 +62,25 @@ void mp_map_index_destroy(mp_midx_t *g)
  * Set primary and secondary hits *
  **********************************/
 
+static void mp_sort_hit(int32_t n, mp_hit_t *a, int by_score)
+{
+	int32_t i;
+	mp_hit_t *b;
+	mp128_t *tmp;
+	if (n <= 1) return;
+	tmp = kom_malloc(mp128_t, n);
+	for (i = 0; i < n; ++i) {
+		tmp[i].x = by_score? a[i].score : a[i].key;
+		tmp[i].y = i;
+	}
+	radix_sort_mp128x(tmp, tmp + n);
+	b = kom_malloc(mp_hit_t, n);
+	for (i = 0; i < n; ++i)
+		b[i] = a[tmp[i].y];
+	memcpy(a, b, n * sizeof(mp_hit_t));
+	free(b); free(tmp);
+}
+
 #define MP_PARENT_UNSET   (-1)
 #define MP_PARENT_TMP_PRI (-2)
 
@@ -155,6 +174,7 @@ static void mp_sync_hits(int n_regs, mp_hit_t *regs) // called by mp_select_sub(
 	free(tmp);
 }
 
+// Neon suggestion: change int n_2nd to int *n_2nd = kom_malloc(int, n) to keep best_n secondary hits per primary hit
 void mp_select_sub(float pri_ratio, int min_diff, int best_n, int *n_, mp_hit_t *r)
 {
 	if (pri_ratio > 0.0f && *n_ > 0) {
@@ -176,21 +196,6 @@ void mp_select_sub(float pri_ratio, int min_diff, int best_n, int *n_, mp_hit_t 
 		if (k != n) mp_sync_hits(k, r);
 		*n_ = k;
 	}
-}
-
-static void mp_sort_hit_by_key(int32_t n, mp_hit_t *a)
-{
-	int32_t i;
-	mp_hit_t *b;
-	mp128_t *tmp = kom_malloc(mp128_t, n);
-	for (i = 0; i < n; ++i)
-		tmp[i].x = a[i].key, tmp[i].y = i;
-	radix_sort_mp128x(tmp, tmp + n);
-	b = kom_malloc(mp_hit_t, n);
-	for (i = 0; i < n; ++i)
-		b[i] = a[tmp[i].y];
-	memcpy(a, b, n * sizeof(mp_hit_t));
-	free(b); free(tmp);
 }
 
 /***********
@@ -282,7 +287,7 @@ static void mp_map_chain_level(const mp_mopt_t *opt, const mp_midx_t *t, const m
 {
 	int32_t i0, i, k;
 	if (bl->n == 0) return;
-	mp_sort_hit_by_key(bl->n, bl->a);
+	mp_sort_hit(bl->n, bl->a, 0);
 	for (i0 = 0, i = 1, k = 0; i <= bl->n; ++i) {
 		if (i == bl->n || bl->a[i0].key != bl->a[i].key) {
 			int32_t j, sc, n_u;
@@ -315,9 +320,13 @@ static void mp_map_prune(const mp_mopt_t *opt, mp_mbucket_t *bl)
 	for (i0 = 0, i = 1, k = 0; i <= bl->n; ++i) {
 		if (i == bl->n || bl->a[i0].key>>33 != bl->a[i].key>>33) {
 			int32_t n = i - i0;
-			mp_set_parent(opt->mask_level, INT32_MAX, i - i0, &bl->a[i0], 5, 0);
-			mp_select_sub(opt->pri_ratio, 31, opt->best_n, &n, &bl->a[i0]);
-			memmove(&bl->a[k], &bl->a[i0], n * sizeof(mp_hit_t));
+			mp_hit_t *a = &bl->a[i0];
+			mp_sort_hit(n, a, 1);
+			kom_reverse(mp_hit_t, n, a);
+			mp_set_parent(opt->mask_level, INT32_MAX, i - i0, a, 5, 0);
+			mp_select_sub(opt->pri_ratio, 31, opt->best_n, &n, a);
+			mp_sort_hit(n, a, 0);
+			memmove(&bl->a[k], a, n * sizeof(mp_hit_t));
 			k += n;
 			i0 = i;
 		}

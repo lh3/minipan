@@ -5,6 +5,7 @@
 #include "ketopt.h"
 #include "kthread.h"
 #include "kseq.h"
+#include "kommon.h"
 #include "minigz.h"
 KSEQ_INIT(gzFile, gzread)
 
@@ -26,6 +27,8 @@ int main_map(int argc, char *argv[])
 	}
 	t = mp_map_index_load(argv[o.ind], seed_pre);
 	assert(t);
+	if (kom_verbose >= 3)
+		fprintf(stderr, "[M::%s::%.3f*%.2f] loaded the index\n", __func__, kom_realtime(), kom_percent_cpu());
 	fp = strcmp(argv[o.ind+1], "-") == 0? gzdopen(0, "r") : gzopen(argv[o.ind+1], "r");
 	ks = kseq_init(fp);
 	while (kseq_read(ks) >= 0) {
