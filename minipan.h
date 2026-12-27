@@ -50,6 +50,7 @@ typedef struct {
 	float mask_level;
 	float pri_ratio;
 	int32_t best_n;
+	int32_t max_deg, max_deg_prod;
 } mp_mopt_t;
 
 #ifdef __cplusplus

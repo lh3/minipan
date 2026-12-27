@@ -30,4 +30,6 @@ void mp_mopt_init(mp_mopt_t *mo)
 	mo->mask_level = 0.33f;
 	mo->pri_ratio = 0.8f;
 	mo->best_n = 5;
+	mo->max_deg = 100;
+	mo->max_deg_prod = 500;
 }
