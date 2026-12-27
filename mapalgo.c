@@ -64,7 +64,7 @@ void mp_map_index_destroy(mp_midx_t *g)
 #define MP_PARENT_UNSET   (-1)
 #define MP_PARENT_TMP_PRI (-2)
 
-static int update_sub(mp_hit_t *ri, mp_hit_t *rp, float mask_level, int mask_len, int sub_diff, int uncov_len)
+static int update_sub(mp_hit_t *ri, mp_hit_t *rp, float mask_level, int mask_len, int sub_diff, int uncov_len) // called by mp_set_parent()
 {
 	int si = ri->qs, ei = ri->qe, sj = rp->qs, ej = rp->qe, min, max, ol;
 	if (ej <= si || sj >= ei) return 0;
@@ -131,7 +131,7 @@ add_primary:
 	free(w);
 }
 
-void mp_sync_hits(int n_regs, mp_hit_t *regs)
+static void mp_sync_hits(int n_regs, mp_hit_t *regs) // called by mp_select_sub()
 {
 	int *tmp, i, max_id = -1, n_tmp;
 	if (n_regs <= 0) return;
@@ -283,10 +283,9 @@ static inline void mp_map_chain2hit(int32_t n_a, mp_hit_t *a, int32_t score, mp_
 	}
 }
 
-static void mp_map_chain_level(const mp_mopt_t *opt, const mp_midx_t *t, const mp_upidx_t *q, mp_mbucket_t *b, int32_t l)
+static void mp_map_chain_level(const mp_mopt_t *opt, const mp_midx_t *t, const mp_upidx_t *q, mp_mbucket_t *bl)
 {
 	int32_t i0, i, k;
-	mp_mbucket_t *bl = &b[l];
 	if (bl->n == 0) return;
 	mp_sort_hit_by_key(bl->n, bl->a);
 	for (i0 = 0, i = 1, k = 0; i <= bl->n; ++i) {
@@ -314,12 +313,30 @@ static void mp_map_chain_level(const mp_mopt_t *opt, const mp_midx_t *t, const m
 	bl->n = k;
 }
 
+static void mp_map_prune(const mp_mopt_t *opt, mp_mbucket_t *bl)
+{
+	int32_t i0, i, k;
+	for (i0 = 0, i = 1, k = 0; i <= bl->n; ++i) {
+		if (i == bl->n || bl->a[i0].key>>33 != bl->a[i].key>>33) {
+			int32_t n;
+			mp_set_parent(opt->mask_level, INT32_MAX, i - i0, &bl->a[i0], 5, 0);
+			mp_select_sub(opt->pri_ratio, 31, opt->best_n, &n, &bl->a[i0]);
+			memmove(&bl->a[k], &bl->a[i0], n * sizeof(mp_hit_t));
+			k += n;
+			i0 = i;
+		}
+	}
+	bl->n = k;
+}
+
 void mp_map_grammar_chain(const mp_mopt_t *opt, const mp_midx_t *t, const mp_upidx_t *q)
 {
 	int32_t i;
 	mp_mbucket_t *b;
 	b = kom_calloc(mp_mbucket_t, t->g->n_lvl + q->n_lvl + 1);
 	mp_map_seeding(t, q, b);
-	for (i = 2; i < t->g->n_lvl + q->n_lvl - 1; ++i)
-		mp_map_chain_level(opt, t, q, &b[i], i);
+	for (i = 2; i < t->g->n_lvl + q->n_lvl - 1; ++i) {
+		mp_map_chain_level(opt, t, q, &b[i]);
+		mp_map_prune(opt, &b[i]);
+	}
 }
