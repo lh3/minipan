@@ -43,7 +43,7 @@ static void worker_for_map(void *data, long i, int tid)
 	map_seq_t *r = &s->seq[i];
 	mp_upidx_t *q;
 	(void)tid;
-	q = mp_up_index_strings(1, &r->len, (const char**)&r->seq, p->t->g->min_len, p->t->g->max_len);
+	q = mp_up_index_strings(1, &r->len, (const char**)&r->seq, p->t->g->min_len, p->t->g->max_len, p->opt->min_up_deg);
 	r->h = mp_map_grammar_chain(p->opt, p->t, q, &r->n_hit);
 	mp_up_destroy(q);
 	free(r->seq);

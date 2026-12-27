@@ -433,7 +433,7 @@ int main_mapidx(int argc, char *argv[])
 		free(fn_buf);
 		return 1;
 	}
-	g = mp_up_index(d, min_len, max_len, 0, 1); // d is destroyed here
+	g = mp_up_index(d, min_len, max_len, 2, 0, 1); // d is destroyed here
 	if (mp_up_write(fn_out, g) < 0) {
 		fprintf(stderr, "[E::%s] failed to write mapping index '%s'\n", __func__, fn_out);
 		ret = 1;

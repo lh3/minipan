@@ -186,8 +186,8 @@ bpa_t *mp_count_uniq(const mp_raw_t *r, const mp_set_t *s, int32_t n_thread);
 mp_phrase_set_t *mp_uniq_seq(const mp_raw_t *r, const mp_set_t *s, int32_t n_thread, int32_t min_cnt, int32_t min_len, int32_t max_len);
 
 // in upidx.c
-mp_upidx_t *mp_up_index(mp_raw_t *r, int32_t min_len, int32_t max_len, int32_t keep_len, int32_t free_raw);
-mp_upidx_t *mp_up_index_strings(int32_t n_str, uint64_t *len, const char **str0, int32_t min_len, int32_t max_len);
+mp_upidx_t *mp_up_index(mp_raw_t *r, int32_t min_len, int32_t max_len, int32_t min_deg, int32_t keep_len, int32_t free_raw);
+mp_upidx_t *mp_up_index_strings(int32_t n_str, uint64_t *len, const char **str0, int32_t min_len, int32_t max_len, int32_t min_deg);
 void mp_up_destroy(mp_upidx_t *g);
 
 // in lchain.c

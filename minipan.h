@@ -51,6 +51,7 @@ typedef struct {
 	float pri_ratio;
 	int32_t best_n, best_n_mid;
 	int32_t max_deg, max_deg_prod;
+	int32_t min_up_deg;
 } mp_mopt_t;
 
 #ifdef __cplusplus

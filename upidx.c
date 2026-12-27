@@ -53,7 +53,7 @@ static bpa_t *mp_up_count_up(const mp_raw_t *r)
 	return up_cnt;
 }
 
-static void mp_up_cal_lvl_off(const mp_raw_t *r, int32_t min_len, const bpa_t *up_cnt, uint64_t *lvl_off)
+static void mp_up_cal_lvl_off(const mp_raw_t *r, int32_t min_len, int32_t min_deg, const bpa_t *up_cnt, uint64_t *lvl_off)
 {
 	uint32_t i;
 	uint64_t lvl_cnt[MP_LVL_MAX];
@@ -62,7 +62,7 @@ static void mp_up_cal_lvl_off(const mp_raw_t *r, int32_t min_len, const bpa_t *u
 		const mp_lvlr_t *l = &r->lvl[i];
 		uint64_t j, n_phrase = l->off.sz - 1;
 		for (j = 0; j < n_phrase; ++j)
-			if (bpa_ns_get(&up_cnt[i], j) != 1 && mp_raw_len(r, i, j) >= min_len) // bpa_ns_get(&up_cnt[i], j) CAN'T be 0
+			if (bpa_ns_get(&up_cnt[i], j) >= min_deg && mp_raw_len(r, i, j) >= min_len) // bpa_ns_get(&up_cnt[i], j) CAN'T be 0
 				++lvl_cnt[i];
 	}
 	for (i = 1, lvl_off[0] = 0; i <= r->n_lvl; ++i) // accumulative count
@@ -138,7 +138,7 @@ static void mp_up_find_seed(const mp_raw_t *r, int32_t min_len, int32_t max_len,
 	free(buf);
 }
 
-static mp_upidx_pre_t *mp_up_index_pre(const mp_raw_t *r, int32_t min_len, int32_t max_len, int32_t keep_len)
+static mp_upidx_pre_t *mp_up_index_pre(const mp_raw_t *r, int32_t min_len, int32_t max_len, int32_t min_deg, int32_t keep_len)
 {
 	uint64_t *prev = 0, n_node;
 	int32_t i, *str_by_lvl, acc_head[MP_LVL_MAX];
@@ -160,7 +160,7 @@ static mp_upidx_pre_t *mp_up_index_pre(const mp_raw_t *r, int32_t min_len, int32
 	}
 
 	up_cnt = mp_up_count_up(r);
-	mp_up_cal_lvl_off(r, min_len, up_cnt, g->lvl_off);
+	mp_up_cal_lvl_off(r, min_len, min_deg, up_cnt, g->lvl_off);
 	n_node = g->lvl_off[r->n_lvl];
 	i = mp_ceil_log2_u64(n_node + r->n_str);
 	g->id_shift = 64 - (i > 0? i : 1);
@@ -188,7 +188,7 @@ static mp_upidx_pre_t *mp_up_index_pre(const mp_raw_t *r, int32_t min_len, int32
 		// calculate n_off and turn cut_off[] to offset in m->a
 		for (j = 0, n_off = 0, m->n_up = 0; j < n0; ++j) {
 			assert(cnt_off[j] > 0); // when we include string heads, every count should be non-zero
-			if (cnt_off[j] > 1 && mp_raw_len(r, i, j) >= min_len) {
+			if (cnt_off[j] >= min_deg && mp_raw_len(r, i, j) >= min_len) {
 				uint64_t t = cnt_off[j];
 				cnt_off[j] = m->n_up, m->n_up += t, ++n_off;
 			} else cnt_off[j] = (uint32_t)-1;
@@ -365,11 +365,14 @@ static mp_upidx_t *mp_up_index_collate(mp_upidx_pre_t *g, int32_t min_len, int32
 	return h;
 }
 
-mp_upidx_t *mp_up_index(mp_raw_t *r, int32_t min_len, int32_t max_len, int32_t keep_len, int32_t free_raw)
+mp_upidx_t *mp_up_index(mp_raw_t *r, int32_t min_len, int32_t max_len, int32_t min_deg, int32_t keep_seed_len, int32_t free_raw)
 {
-	mp_upidx_pre_t *g = mp_up_index_pre(r, min_len, max_len, keep_len);
+	mp_upidx_pre_t *g;
+	if (min_deg > 2) min_deg = 2;
+	if (min_deg < 1) min_deg = 1;
+	g = mp_up_index_pre(r, min_len, max_len, min_deg, keep_seed_len);
 	if (free_raw) mp_raw_destroy(r);
-	return mp_up_index_collate(g, min_len, max_len, keep_len);
+	return mp_up_index_collate(g, min_len, max_len, keep_seed_len);
 }
 
 void mp_up_destroy(mp_upidx_t *g)
@@ -380,7 +383,7 @@ void mp_up_destroy(mp_upidx_t *g)
 	free(g);
 }
 
-mp_upidx_t *mp_up_index_strings(int32_t n_str, uint64_t *len, const char **str0, int32_t min_len, int32_t max_len)
+mp_upidx_t *mp_up_index_strings(int32_t n_str, uint64_t *len, const char **str0, int32_t min_len, int32_t max_len, int32_t min_deg)
 {
 	uint64_t i, head, sum = 0, max = 0;
 	int32_t j, bit_chunk;
@@ -405,5 +408,5 @@ mp_upidx_t *mp_up_index_strings(int32_t n_str, uint64_t *len, const char **str0,
 	}
 	free(str);
 	r = mp_raw_from_build(b, 1); // b is freed here
-	return mp_up_index(r, min_len, max_len, 1, 1); // r is freed here
+	return mp_up_index(r, min_len, max_len, min_deg, 1, 1); // r is freed here
 }
