@@ -122,6 +122,7 @@ typedef struct {
 	int64_t qs, qe;
 	int32_t score;
 	uint32_t cnt;
+	int32_t id, parent;
 } mp_hit_t;
 
 /*********************
