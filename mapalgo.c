@@ -390,6 +390,8 @@ mp_hit_t *mp_map_grammar_chain(const mp_mopt_t *opt, const mp_midx_t *t, const m
 	int32_t i, l_max = t->g->n_lvl + q->n_lvl;
 	mp_hit_t *ret;
 	mp_mbucket_t *b;
+	*n_hit = 0;
+	if (t->g->n_seed == 0 || q->n_seed == 0) return 0;
 	b = kom_calloc(mp_mbucket_t, l_max + 1);
 	mp_map_seeding(t, q, b);
 	for (i = 2; i < l_max; ++i) {

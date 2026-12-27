@@ -194,6 +194,9 @@ void mp_up_destroy(mp_upidx_t *g);
 void mp_lchain_dp(int max_gap, int bw, int max_skip, int max_iter, int min_sc, float chn_pen_gap, int64_t n, mp_hit_t *a, int *n_u_, uint64_t **_u);
 int32_t mp_lchain_check(int max_gap, int bw, float chn_pen_gap, int64_t n, const mp_hit_t *a);
 
+// in mapalgo.c
+mp_hit_t *mp_map_grammar_chain(const mp_mopt_t *opt, const mp_midx_t *t, const mp_upidx_t *q, int32_t *n_hit);
+
 /**************************
  * Shared small functions *
  **************************/

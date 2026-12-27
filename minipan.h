@@ -60,6 +60,7 @@ extern "C" {
 // in option.c
 void mp_bopt_init(mp_bopt_t *bo);
 void mp_zopt_init(mp_zopt_t *zo);
+void mp_mopt_init(mp_mopt_t *mo);
 
 // in rawgram.c
 int32_t mp_raw_label2idx(const mp_raw_t *d, const char *label);
