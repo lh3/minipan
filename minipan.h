@@ -49,7 +49,7 @@ typedef struct {
 	float chn_gap_scale;
 	float mask_level;
 	float pri_ratio;
-	int32_t best_n;
+	int32_t best_n, best_n_mid;
 	int32_t max_deg, max_deg_prod;
 } mp_mopt_t;
 
