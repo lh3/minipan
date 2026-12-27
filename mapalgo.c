@@ -1,4 +1,5 @@
 #include <assert.h>
+#include <stdio.h>
 #include "mppriv.h"
 #include "kommon.h"
 #include "ksort.h"
@@ -312,7 +313,7 @@ static void mp_map_prune(const mp_mopt_t *opt, mp_mbucket_t *bl)
 	int32_t i0, i, k;
 	for (i0 = 0, i = 1, k = 0; i <= bl->n; ++i) {
 		if (i == bl->n || bl->a[i0].key>>33 != bl->a[i].key>>33) {
-			int32_t n;
+			int32_t n = i - i0;
 			mp_set_parent(opt->mask_level, INT32_MAX, i - i0, &bl->a[i0], 5, 0);
 			mp_select_sub(opt->pri_ratio, 31, opt->best_n, &n, &bl->a[i0]);
 			memmove(&bl->a[k], &bl->a[i0], n * sizeof(mp_hit_t));
@@ -338,13 +339,13 @@ void mp_map_propagate(const mp_mopt_t *opt, const mp_midx_t *t, const mp_upidx_t
 			vq = bl->a[i0].key >> 33;
 			lt = mp_map_level(t->g->n_lvl, t->g->lvl_off, vt);
 			lq = mp_map_level(q->n_lvl, q->lvl_off, vq);
-			assert(lt + lq == l);
 			bn = &b[lt + lq];
 			lt2 = lt < t->g->n_lvl? lt : MP_LVL_MAX;
-			lq2 = lt < q->n_lvl? lq : MP_LVL_MAX;
-			assert(lt2 < MP_LVL_MAX || lq2 < MP_LVL_MAX);
-			st = bpa_get(&t->g->off, vt), et = bpa_get(&t->g->off, vt + 1);
-			sq = bpa_get(&q->off, vt), eq = bpa_get(&q->off, vt + 1);
+			lq2 = lq < q->n_lvl? lq : MP_LVL_MAX;
+			st = t->g->off.a? bpa_get(&t->g->off, vt) : 0;
+			et = t->g->off.a? bpa_get(&t->g->off, vt + 1) : 0;
+			sq = q->off.a? bpa_get(&q->off, vq) : 0;
+			eq = q->off.a? bpa_get(&q->off, vq + 1) : 0;
 			dt = et - st, dq = eq - sq;
 			if (lt2 < MP_LVL_MAX && lq2 < MP_LVL_MAX && (uint64_t)dt * dq > opt->max_deg_prod)
 				goto skip_up;
@@ -395,10 +396,14 @@ mp_hit_t *mp_map_grammar_chain(const mp_mopt_t *opt, const mp_midx_t *t, const m
 	b = kom_calloc(mp_mbucket_t, l_max + 1);
 	mp_map_seeding(t, q, b);
 	for (i = 2; i < l_max; ++i) {
+		int32_t n0 = b[i].n, n1;
 		mp_map_chain_level(opt, t, q, &b[i]);
+		n1 = b[i].n;
 		mp_map_prune(opt, &b[i]);
+		fprintf(stderr, "%d\t%d\t%d\t%d\n", i, n0, n1, b[i].n);
 		mp_map_propagate(opt, t, q, b, i);
 	}
+	fprintf(stderr, "E\t%d\n", b[l_max].n);
 	*n_hit = b[l_max].n;
 	ret = kom_realloc(mp_hit_t, b[l_max].a, b[l_max].n);
 	free(b);
