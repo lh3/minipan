@@ -325,7 +325,6 @@ static void mp_map_prune(const mp_mopt_t *opt, mp_mbucket_t *bl)
 			kom_reverse(mp_hit_t, n, a);
 			mp_set_parent(opt->mask_level, INT32_MAX, i - i0, a, 5, 0);
 			mp_select_sub(opt->pri_ratio, 31, opt->best_n, &n, a);
-			mp_sort_hit(n, a, 0);
 			memmove(&bl->a[k], a, n * sizeof(mp_hit_t));
 			k += n;
 			i0 = i;
@@ -407,11 +406,8 @@ mp_hit_t *mp_map_grammar_chain(const mp_mopt_t *opt, const mp_midx_t *t, const m
 	b = kom_calloc(mp_mbucket_t, l_max + 1);
 	mp_map_seeding(t, q, b);
 	for (i = 2; i <= l_max; ++i) {
-		int32_t n0 = b[i].n, n1;
 		mp_map_chain_level(opt, t, q, &b[i]);
-		n1 = b[i].n;
 		mp_map_prune(opt, &b[i]);
-		fprintf(stderr, "%d\t%d\t%d\t%d\n", i, n0, n1, b[i].n);
 		if (i < l_max) {
 			mp_map_propagate(opt, t, q, b, i);
 			free(b[i].a);
