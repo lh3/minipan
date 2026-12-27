@@ -302,6 +302,7 @@ static void mp_map_chain_level(const mp_mopt_t *opt, const mp_midx_t *t, const m
 				bl->a[k++] = h;
 				a += n_a;
 			}
+			if (u != &u0) free(u);
 			i0 = i;
 		}
 	}
@@ -339,27 +340,27 @@ void mp_map_propagate(const mp_mopt_t *opt, const mp_midx_t *t, const mp_upidx_t
 			vq = bl->a[i0].key >> 33;
 			lt = mp_map_level(t->g->n_lvl, t->g->lvl_off, vt);
 			lq = mp_map_level(q->n_lvl, q->lvl_off, vq);
-			bn = &b[lt + lq];
 			lt2 = lt < t->g->n_lvl? lt : MP_LVL_MAX;
 			lq2 = lq < q->n_lvl? lq : MP_LVL_MAX;
-			st = t->g->off.a? bpa_get(&t->g->off, vt) : 0;
-			et = t->g->off.a? bpa_get(&t->g->off, vt + 1) : 0;
-			sq = q->off.a? bpa_get(&q->off, vq) : 0;
-			eq = q->off.a? bpa_get(&q->off, vq + 1) : 0;
+			st = lt < t->g->n_lvl && t->g->off.a? bpa_get(&t->g->off, vt) : 0;
+			et = lt < t->g->n_lvl && t->g->off.a? bpa_get(&t->g->off, vt + 1) : 0;
+			sq = lq < q->n_lvl && q->off.a? bpa_get(&q->off, vq) : 0;
+			eq = lq < q->n_lvl && q->off.a? bpa_get(&q->off, vq + 1) : 0;
 			dt = et - st, dq = eq - sq;
 			if (lt2 < MP_LVL_MAX && lq2 < MP_LVL_MAX && (uint64_t)dt * dq > opt->max_deg_prod)
 				goto skip_up;
 			if (lt2 <= lq2) { // along t
 				if (dt > opt->max_deg) goto skip_up;
 				for (j = i0; j < i; ++j) {
-					h = bl->a[j];
 					for (k = st; k < et; ++k) {
 						uint64_t x = t->g->up[k], tmp;
-						uint64_t off5 = x & ((1ULL<<t->g->id_shift) - 1) >> 1;
+						uint64_t off5 = (x & ((1ULL<<t->g->id_shift) - 1)) >> 1;
 						int32_t ut = x >> t->g->id_shift;
+						h = bl->a[j];
 						h.key = (uint64_t)vq << 33 | (uint64_t)ut << 1 | ((x ^ h.key) & 1);
 						if (x&1) tmp = h.ts, h.ts = off5 - h.te, h.te = off5 - tmp;
 						else h.ts += off5, h.te += off5;
+						bn = &b[mp_map_level(t->g->n_lvl, t->g->lvl_off, ut) + lq];
 						kom_grow(mp_hit_t, bn->a, bn->n, bn->m);
 						bn->a[bn->n++] = h;
 					}
@@ -367,14 +368,15 @@ void mp_map_propagate(const mp_mopt_t *opt, const mp_midx_t *t, const mp_upidx_t
 			} else { // along q
 				if (dq > opt->max_deg) goto skip_up;
 				for (j = i0; j < i; ++j) {
-					h = bl->a[j];
 					for (k = sq; k < eq; ++k) {
 						uint64_t x = q->up[k], tmp;
-						uint64_t off5 = x & ((1ULL<<q->id_shift) - 1) >> 1;
+						uint64_t off5 = (x & ((1ULL<<q->id_shift) - 1)) >> 1;
 						int32_t uq = x >> q->id_shift;
+						h = bl->a[j];
 						h.key = (uint64_t)uq << 33 | (uint64_t)vt << 1 | ((x ^ h.key) & 1);
 						if (x&1) tmp = h.qs, h.qs = off5 - h.qe, h.qe = off5 - tmp;
 						else h.qs += off5, h.qe += off5;
+						bn = &b[lt + mp_map_level(q->n_lvl, q->lvl_off, uq)];
 						kom_grow(mp_hit_t, bn->a, bn->n, bn->m);
 						bn->a[bn->n++] = h;
 					}
@@ -395,15 +397,18 @@ mp_hit_t *mp_map_grammar_chain(const mp_mopt_t *opt, const mp_midx_t *t, const m
 	if (t->g->n_seed == 0 || q->n_seed == 0) return 0;
 	b = kom_calloc(mp_mbucket_t, l_max + 1);
 	mp_map_seeding(t, q, b);
-	for (i = 2; i < l_max; ++i) {
+	for (i = 2; i <= l_max; ++i) {
 		int32_t n0 = b[i].n, n1;
 		mp_map_chain_level(opt, t, q, &b[i]);
 		n1 = b[i].n;
 		mp_map_prune(opt, &b[i]);
 		fprintf(stderr, "%d\t%d\t%d\t%d\n", i, n0, n1, b[i].n);
-		mp_map_propagate(opt, t, q, b, i);
+		if (i < l_max) {
+			mp_map_propagate(opt, t, q, b, i);
+			free(b[i].a);
+			b[i].a = 0, b[i].n = b[i].m = 0;
+		}
 	}
-	fprintf(stderr, "E\t%d\n", b[l_max].n);
 	*n_hit = b[l_max].n;
 	ret = kom_realloc(mp_hit_t, b[l_max].a, b[l_max].n);
 	free(b);

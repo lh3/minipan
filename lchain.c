@@ -117,15 +117,15 @@ static inline int32_t comput_sc(const mp_hit_t *ai, const mp_hit_t *aj, int32_t 
 	int64_t oq, ot, dd, sc;
 	if (ai->qs - aj->qe > max_dist_y) return INT32_MIN;
 	if (ai->ts - aj->te > max_dist_x) return INT32_MIN;
-	if (ai->qs <= aj->qs || ai->ts <= aj->ts) return INT32_MIN; // one side contained
+	if (ai->qs <= aj->qs || ai->ts <= aj->ts || ai->qe <= aj->qe || ai->te <= aj->te) return INT32_MIN; // one side contained
 	oq = aj->qe - ai->qs, ot = aj->te - ai->ts;
 	dd = ot > oq? ot - oq : oq - ot;
 	if (dd > bw) return INT32_MIN;
 	if (ot > 0 || oq > 0) {
-		int64_t pt = ot > 0? ot * aj->score / (aj->te - aj->ts) : 0;
-		int64_t pq = oq > 0? oq * aj->score / (aj->qe - aj->qs) : 0;
-		sc = aj->score - (pt > pq? pt : pq);
-	} else sc = aj->score;
+		int64_t pt = ot > 0? ot * ai->score / (ai->te - ai->ts) : 0;
+		int64_t pq = oq > 0? oq * ai->score / (ai->qe - ai->qs) : 0;
+		sc = ai->score - (pt > pq? pt : pq);
+	} else sc = ai->score;
 	if (dd) { // with a gap
 		float lin_pen, log_pen;
 		lin_pen = chn_pen_gap * (float)dd;
@@ -209,7 +209,7 @@ int32_t mp_lchain_check(int max_gap, int bw, float chn_pen_gap, int64_t n, const
 {
 	int64_t i, f = a[0].score;
 	for (i = 1; i < n; ++i) {
-		int32_t sc = comput_sc(&a[i-1], &a[i], max_gap, max_gap, bw, chn_pen_gap);
+		int32_t sc = comput_sc(&a[i], &a[i-1], max_gap, max_gap, bw, chn_pen_gap);
 		if (sc == INT32_MIN) return -1; // failed
 		f += sc;
 	}
