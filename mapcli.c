@@ -138,7 +138,7 @@ int main_map(int argc, char *argv[])
 	mp_midx_t *t;
 
 	mp_mopt_init(&mo);
-	while ((c = ketopt(&o, argc, argv, 1, "t:K:o:r:g:p:N:D:S:", 0)) >= 0) {
+	while ((c = ketopt(&o, argc, argv, 1, "t:K:o:r:g:p:N:d:D:S:", 0)) >= 0) {
 		if (c == 't') n_thread = atoi(o.arg);
 		else if (c == 'K') batch_size = kom_parse_num(o.arg, 0);
 		else if (c == 'o') fn_out = o.arg;

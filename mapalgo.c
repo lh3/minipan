@@ -294,6 +294,31 @@ static inline void mp_map_chain2hit(int32_t n_a, mp_hit_t *a, int32_t score, mp_
 	}
 }
 
+static int32_t mp_map_drop_contained_chain(int32_t n, mp_hit_t *h, int32_t max_iter)
+{
+	int32_t i, j, k, n_flt = 0;
+	if (n <= 1) return n;
+	radix_sort_mp_te(h, h + n);
+	for (i = 1; i < n; ++i) {
+		for (j = i - 1, k = 0; j >= 0 && k < max_iter; --j) {
+			if (h[j].te <= h[i].ts) break;
+			if (h[j].id < 0) continue;
+			++k;
+			if (h[j].ts >= h[i].ts && h[j].qs >= h[i].qs && h[j].qe <= h[i].qe && h[j].score <= h[i].score) {
+				h[j].id = -1, ++n_flt;
+			} else if (h[j].te == h[i].te && h[j].ts <= h[i].ts && h[j].qs <= h[i].qs && h[j].qe >= h[i].qe && h[i].score <= h[j].score) {
+				h[i].id = -1, ++n_flt;
+				break;
+			}
+		}
+	}
+	if (n_flt == 0) return n;
+	for (i = k = 0; i < n; ++i)
+		if (h[i].id >= 0)
+			h[k++] = h[i];
+	return k;
+}
+
 static void mp_map_chain_level(const mp_mopt_t *opt, const mp_midx_t *t, const mp_upidx_t *q, mp_mbucket_t *bl, int32_t l)
 {
 	int32_t i0, i, k, l_max = t->g->n_lvl + q->n_lvl;
@@ -303,7 +328,7 @@ static void mp_map_chain_level(const mp_mopt_t *opt, const mp_midx_t *t, const m
 	mp_sort_hit(bl->n, bl->a, 0);
 	for (i0 = 0, i = 1, k = 0; i <= bl->n; ++i) {
 		if (i == bl->n || bl->a[i0].key != bl->a[i].key) {
-			int32_t j, sc, n_u;
+			int32_t j, sc, n_u, k0 = k;
 			uint64_t *u, u0;
 			mp_hit_t *a;
 			if (bl->a[i0].key&1)
@@ -321,6 +346,7 @@ static void mp_map_chain_level(const mp_mopt_t *opt, const mp_midx_t *t, const m
 				a += n_a;
 			}
 			if (u != &u0) free(u);
+			if (k - k0 > 1) k = k0 + mp_map_drop_contained_chain(k - k0, &bl->a[k0], 100);
 			i0 = i;
 		}
 	}
