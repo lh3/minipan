@@ -21,16 +21,15 @@ void mp_zopt_init(mp_zopt_t *zo)
 void mp_mopt_init(mp_mopt_t *mo)
 {
 	memset(mo, 0, sizeof(*mo));
-	mo->bw = 100;
-	mo->max_gap = 1000;
+	mo->bw = 1000, mo->bw_mid = 100;
+	mo->max_gap = 1000, mo->max_gap_mid = 100;
 	mo->min_chn_sc = 100;
 	mo->max_chn_skip = 25;
 	mo->max_chn_iter = 5000;
 	mo->chn_gap_scale = 0.8f;
 	mo->mask_level = 0.33f;
 	mo->pri_ratio = 0.5f;
-	mo->best_n = 10;
-	mo->best_n_mid = 50;
+	mo->best_n = 10, mo->best_n_mid = 50;
 	mo->max_deg = 500;
 	mo->max_deg_prod = 500;
 	mo->min_up_deg = 1;

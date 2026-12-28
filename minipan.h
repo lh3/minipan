@@ -43,7 +43,8 @@ typedef struct { // option for generating compressed grammar
 } mp_zopt_t;
 
 typedef struct {
-	int32_t bw, max_gap;
+	int32_t bw, bw_mid;
+	int32_t max_gap, max_gap_mid;
 	int32_t min_chn_sc;
 	int32_t max_chn_skip, max_chn_iter;
 	float chn_gap_scale;

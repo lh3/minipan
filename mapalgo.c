@@ -294,9 +294,11 @@ static inline void mp_map_chain2hit(int32_t n_a, mp_hit_t *a, int32_t score, mp_
 	}
 }
 
-static void mp_map_chain_level(const mp_mopt_t *opt, const mp_midx_t *t, const mp_upidx_t *q, mp_mbucket_t *bl)
+static void mp_map_chain_level(const mp_mopt_t *opt, const mp_midx_t *t, const mp_upidx_t *q, mp_mbucket_t *bl, int32_t l)
 {
-	int32_t i0, i, k;
+	int32_t i0, i, k, l_max = t->g->n_lvl + q->n_lvl;
+	int32_t bw = l < l_max? opt->bw_mid : opt->bw;
+	int32_t max_gap = l < l_max? opt->max_gap_mid : opt->max_gap;
 	if (bl->n == 0) return;
 	mp_sort_hit(bl->n, bl->a, 0);
 	for (i0 = 0, i = 1, k = 0; i <= bl->n; ++i) {
@@ -307,9 +309,9 @@ static void mp_map_chain_level(const mp_mopt_t *opt, const mp_midx_t *t, const m
 			if (bl->a[i0].key&1)
 				mp_map_flip_tpos(i - i0, &bl->a[i0]);
 			radix_sort_mp_te(&bl->a[i0], &bl->a[i]);
-			sc = mp_lchain_check(opt->max_gap, opt->bw, opt->chn_gap_scale, i - i0, &bl->a[i0]);
+			sc = mp_lchain_check(max_gap, bw, opt->chn_gap_scale, i - i0, &bl->a[i0]);
 			if (sc < 0)
-				mp_lchain_dp(opt->max_gap, opt->bw, opt->max_chn_skip, opt->max_chn_iter, 1, opt->chn_gap_scale, i - i0, &bl->a[i0], &n_u, &u);
+				mp_lchain_dp(max_gap, bw, opt->max_chn_skip, opt->max_chn_iter, 1, opt->chn_gap_scale, i - i0, &bl->a[i0], &n_u, &u);
 			else n_u = 1, u0 = (uint64_t)sc<<32 | (i - i0), u = &u0;
 			for (j = 0, a = &bl->a[i0]; j < n_u; ++j) {
 				int32_t n_a = (uint32_t)u[j];
@@ -431,7 +433,7 @@ mp_hit_t *mp_map_grammar_chain(const mp_mopt_t *opt, const mp_midx_t *t, const m
 	b = kom_calloc(mp_mbucket_t, l_max + 1);
 	mp_map_seeding(t, q, b);
 	for (i = 2; i <= l_max; ++i) {
-		mp_map_chain_level(opt, t, q, &b[i]);
+		mp_map_chain_level(opt, t, q, &b[i], i);
 		mp_map_prune(opt, t, q, &b[i], i);
 		if (i < l_max) {
 			mp_map_propagate(opt, t, q, b, i);
