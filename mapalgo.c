@@ -298,6 +298,22 @@ static void mp_map_push_qroot_rec(const mp_mopt_t *opt, const mp_upidx_t *q, con
 	bmax->a[bmax->n++] = h;
 }
 
+static inline void mp_map_push_lift_q(const mp_upidx_t *q, const mp_qlift_t *ql, mp_mbucket_t *b, mp_hit_t h, int32_t lt, int32_t lq)
+{
+	uint64_t q_n_node = q->lvl_off[q->n_lvl];
+	uint64_t offmask_q = (1ULL << q->id_shift) - 1;
+	uint64_t vq = h.key >> 33;
+	mp_mbucket_t *bn;
+	while (lq < lt && vq < q_n_node && ql[vq].p1 != 0) {
+		mp_map_apply_qedge(offmask_q, q->id_shift, ql[vq].p1, &h);
+		lq = ql[vq].p1_lvl;
+		vq = h.key >> 33;
+	}
+	bn = &b[lt + lq];
+	kom_grow(mp_hit_t, bn->a, bn->n, bn->m);
+	bn->a[bn->n++] = h;
+}
+
 static uint64_t mp_map_seeding(const mp_mopt_t *opt, const mp_midx_t *t, const mp_upidx_t *q, const mp_qlift_t *ql, mp_mbucket_t *b) // t for target; q for query
 {
 	int32_t shift = 64 - t->seed_pre, l_max = t->g->n_lvl + q->n_lvl;
@@ -331,9 +347,7 @@ static uint64_t mp_map_seeding(const mp_mopt_t *opt, const mp_midx_t *t, const m
 				} else {
 					int32_t lt = mp_map_level(t->g->n_lvl, t->g->lvl_off, ut);
 					int32_t lq = vq >= q_n_node? q->n_lvl : ql[vq].lvl;
-					mp_mbucket_t *bl = &b[lt + lq];
-					kom_grow(mp_hit_t, bl->a, bl->n, bl->m);
-					bl->a[bl->n++] = h;
+					mp_map_push_lift_q(q, ql, b, h, lt, lq);
 				}
 				++n_anchor;
 			} else if (st->x > sq->x) {
@@ -512,9 +526,7 @@ void mp_map_propagate(const mp_mopt_t *opt, const mp_midx_t *t, const mp_upidx_t
 							h.key = vq << 33 | ut << 1 | ((x ^ hj->key) & 1);
 							if (x&1) tmp = h.ts, h.ts = off5 - h.te, h.te = off5 - tmp;
 							else h.ts += off5, h.te += off5;
-							bn = &b[mp_map_level(t->g->n_lvl, t->g->lvl_off, ut) + lq];
-							kom_grow(mp_hit_t, bn->a, bn->n, bn->m);
-							bn->a[bn->n++] = h;
+							mp_map_push_lift_q(q, ql, b, h, mp_map_level(t->g->n_lvl, t->g->lvl_off, ut), lq);
 						}
 					}
 				}
@@ -526,9 +538,7 @@ void mp_map_propagate(const mp_mopt_t *opt, const mp_midx_t *t, const mp_upidx_t
 						uint64_t uq = x >> q->id_shift;
 						h = bl->a[j];
 						mp_map_apply_qedge(offmask_q, q->id_shift, x, &h);
-						bn = &b[lt + (uq >= q_n_node? q->n_lvl : ql[uq].lvl)];
-						kom_grow(mp_hit_t, bn->a, bn->n, bn->m);
-						bn->a[bn->n++] = h;
+						mp_map_push_lift_q(q, ql, b, h, lt, uq >= q_n_node? q->n_lvl : ql[uq].lvl);
 					}
 				}
 			}
