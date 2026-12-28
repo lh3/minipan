@@ -1,4 +1,4 @@
-## Getting Started
+## <a name="started"></a>Getting Started
 
 ```sh
 # Build minipan
@@ -20,7 +20,22 @@ wget https://openhgl.s3.us-east-1.amazonaws.com/human/human579/human579.mpz
 ./minipan map -t4 human579.mpz.mpm hifi.fa > out.paf
 ```
 
-## Introduction
+## Table of Contents
+
+- [Getting Started](#started)
+- [Introduction](#intro)
+- [Users' Guide](#uguide)
+  - [Installation](#install)
+  - [Compressing a pangenome](#compress)
+  - [Extracting subsequences](#extract)
+  - [Finding approximate matches against a pangenome](#map)
+  - [Comparison to AGC and LCG](#comp)
+    - [Comparison to LCG](#comp-lcg)
+    - [Comparison to AGC](#comp-agc)
+- [Use of AI](#ai)
+- [Limitations](#limit)
+
+## <a name="intro"></a>Introduction
 
 Minipan compresses *similar* genomes in a pangenome and finds long sequence
 matches against them. It extends [Diego Diaz][dd]'s work on locally consistent
@@ -32,16 +47,16 @@ speed comparable to [minibwa][mb] with alignment.
 Minipan is a *proof-of-concept* project. The output formats may change and more
 functionality may be added in future.
 
-## Users' Guide
+## <a name="uguide"></a>Users' Guide
 
-### Installation
+### <a name="install"></a>Installation
 
 Minipan depends on the [zstd][zstd] compression library. If you have zstd
 installed on the system path, type `make` to compile. If not, download and
 compile zstd first as follows:
 ```sh
 cd minipan
-curl -L https://github.com/meta/zstd/releases/download/v1.6.0/zstd-1.6.0.tar.gz | tar -zxf -
+curl -L https://github.com/meta/zstd/releases/download/v1.6.0/zstd-1.6.0.tar.gz|tar zxf -
 (cd zstd-1.6.0 && make)             # build zstd
 make zstd=zstd-1.6.0
 ```
@@ -51,7 +66,7 @@ as fast as gzip decompression with the official [zlib][zlib]. To remove this
 performance bottleneck, it comes with the vibe-coded [minigz][minigz] library
 that is a few times faster than the official zlib.
 
-### Compressing a pangenome
+### <a name="compress"></a>Compressing a pangenome
 
 To compress multiple similar genomes (`-o` is required):
 ```sh
@@ -79,7 +94,7 @@ minipan convert -o archive.mpr -Or archive.mpz
 minipan convert -o archive.mpz -Oz archive.mpr
 ```
 
-### Extracting subsequences
+### <a name="extract"></a>Extracting subsequences
 
 We can find the sequence names in a minipan archive with
 ```sh
@@ -90,7 +105,7 @@ or extract subsequences with
 minipan e human579.mpz HG002#1#chr11:10,000,001-20,000,000
 ```
 
-### Finding approximate matches against a pangenome
+### <a name="map"></a>Finding approximate matches against a pangenome
 
 Construct a mapping index first:
 ```sh
@@ -105,39 +120,39 @@ Minipan generates a [PAF][paf] file without base alignment. It does not
 compute number of matching bases and alignment block length; it sets mapping
 quality to 0 as mapping quality is expected to be small against a pangenome.
 
-### Comparison to AGC and LCG
+### <a name="comp"></a>Comparison to AGC and LCG
 
 [AGC][agc] and [LCG][lcg] are compression tools. They do not support
-approximate string matching.
+approximate string matching. They cannot merge two archives, either.
 
-#### Comparison to LCG
+#### <a name="comp-lcg"></a>Comparison to LCG
 
 Minipan is *heavily* influenced by LCG. The basic grammar algorithm and data
 structure are learned from LCG. Minipan adds strand-specific grammar for
 nucleotide strings. This helps to reduce the number of phrases on opposite
-strands and it also greatly simplifies string matching. Minipan also supports
-archive merging and its output is reproducible. In terms of archive sizes,
-minipan produces smaller zstd-compressed grammar but larger raw grammar due to
-the lack of grammar simplification in LCG.
+strands and it also greatly simplifies string matching. Minipan output is
+reproducible. In terms of archive sizes, minipan produces smaller
+zstd-compressed grammar but larger raw grammar due to the lack of grammar
+simplification in LCG.
 
-#### Comparison to AGC
+#### <a name="comp-agc"></a>Comparison to AGC
 
 For near complete human genomes, AGC produces smaller archives. The LCG
 benchmark seems to suggest that AGC is less effective given fragmented contigs.
 Due to distinct data structures, sequence retrieval speed probably differs
 between AGC and minipan. I have not evaluated that.
 
-## Use of AI
+## <a name="ai"></a>Use of AI
 
 Clade Fable and Gemini Neon have played a critical role in the development of
 minipan. They suggested or implemented several key features in minipan
 including strand-symmetric grammar (first by Neon), reproducible archive
 (improved by Fable), zstd compression (Neon better than Fable), mapping index
 (Neon better) and the chaining algorithm (Neon). I still lead the design and
-write about 80% of core algorithm code. Commits primarily contributed by AI are
-flagged with a `Co-Authored-By` line.
+write about 80% of the core algorithm. Commits primarily contributed by AI are
+tagged with a `Co-Authored-By` line in the commit messages.
 
-## Limitations
+## <a name="limit"></a>Limitations
 
 To name a few (among many):
 
