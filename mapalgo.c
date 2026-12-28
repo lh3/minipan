@@ -174,7 +174,7 @@ static void mp_sync_hits(int n_regs, mp_hit_t *regs) // called by mp_select_sub(
 	free(tmp);
 }
 
-void mp_select_sub(float pri_ratio, int min_diff, int best_n, int is_mid, int min_sec, int *n_, mp_hit_t *r)
+void mp_select_sub(float pri_ratio, int min_diff, int best_n, int is_mid, int *n_, mp_hit_t *r)
 {
 	if (pri_ratio > 0.0f && *n_ > 0) {
 		uint64_t mask33 = (1ULL<<33) - 1;
@@ -189,8 +189,6 @@ void mp_select_sub(float pri_ratio, int min_diff, int best_n, int is_mid, int mi
 				int32_t exp_sc = r[p].score;
 				if (is_mid) {
 					int64_t len_i = r[i].qe - r[i].qs, len_p = r[p].qe - r[p].qs;
-					int32_t ms = min_sec < (r[p].score >> 2)? min_sec : (r[p].score >> 2);
-					if (r[i].score < ms) continue;
 					if (len_i < len_p && len_p > 0)
 						exp_sc = (int32_t)((int64_t)r[p].score * len_i / len_p);
 				}
@@ -360,24 +358,12 @@ static void mp_map_prune(const mp_mopt_t *opt, const mp_midx_t *t, const mp_upid
 	int32_t best_n = is_mid? (opt->best_n_mid > opt->best_n? opt->best_n_mid : opt->best_n) : opt->best_n;
 	for (i0 = 0, i = 1, k = 0; i <= bl->n; ++i) {
 		if (i == bl->n || bl->a[i0].key>>33 != bl->a[i].key>>33) {
-			int32_t n = i - i0, min_sec = 0;
+			int32_t n = i - i0;
 			mp_hit_t *a = &bl->a[i0];
-			if (is_mid) {
-				uint64_t vq = a[0].key >> 33;
-				int32_t lq = mp_map_level(q->n_lvl, q->lvl_off, vq);
-				int32_t lt = l - lq;
-				int32_t lq2 = lq < q->n_lvl? lq : MP_LVL_MAX;
-				int32_t lt2 = lt < t->g->n_lvl? lt : MP_LVL_MAX;
-				int32_t l_min = lt2 < lq2? lt2 : lq2;
-				if (l_min >= 6) {
-					int32_t s = l_min < 9? l_min - 6 : 3;
-					min_sec = 60 << s;
-				}
-			}
 			mp_sort_hit(n, a, 1);
 			kom_reverse(mp_hit_t, n, a);
 			mp_set_parent(opt->mask_level, INT32_MAX, n, a, 5, 0);
-			mp_select_sub(opt->pri_ratio, 31, best_n, is_mid, min_sec, &n, a);
+			mp_select_sub(opt->pri_ratio, 31, best_n, is_mid, &n, a);
 			memmove(&bl->a[k], a, n * sizeof(mp_hit_t));
 			k += n;
 			i0 = i;
