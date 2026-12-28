@@ -174,7 +174,7 @@ static void mp_sync_hits(int n_regs, mp_hit_t *regs) // called by mp_select_sub(
 	free(tmp);
 }
 
-void mp_select_sub(float pri_ratio, int min_diff, int best_n, int is_mid, int *n_, mp_hit_t *r)
+void mp_select_sub(float pri_ratio, int min_diff, int best_n, int *n_, mp_hit_t *r)
 {
 	if (pri_ratio > 0.0f && *n_ > 0) {
 		uint64_t mask33 = (1ULL<<33) - 1;
@@ -187,11 +187,6 @@ void mp_select_sub(float pri_ratio, int min_diff, int best_n, int is_mid, int *n
 				keep[i] = 1;
 			} else if (n_2nd[p] < best_n) {
 				int32_t exp_sc = r[p].score;
-				if (is_mid) {
-					int64_t len_i = r[i].qe - r[i].qs, len_p = r[p].qe - r[p].qs;
-					if (len_i < len_p && len_p > 0)
-						exp_sc = (int32_t)((int64_t)r[p].score * len_i / len_p);
-				}
 				if (r[i].score >= exp_sc * pri_ratio || r[i].score + min_diff >= exp_sc) {
 					if (!(r[i].qs == r[p].qs && r[i].qe == r[p].qe && (r[i].key&mask33) == (r[p].key&mask33) && r[i].ts == r[p].ts && r[i].te == r[p].te))
 						keep[i] = 1, ++n_2nd[p];
@@ -444,19 +439,69 @@ static void mp_map_chain_level(const mp_mopt_t *opt, const mp_midx_t *t, const m
 	bl->n = k;
 }
 
+static int32_t mp_map_prune_mid(float pri_ratio, int32_t min_diff, int32_t best_n, int32_t n, mp_hit_t *a)
+{
+	int32_t cov[4096];
+	float top_dens[4096];
+	int32_t i, k, b_shift = 7, n_bin;
+	int64_t max_qe = 0;
+	if (pri_ratio <= 0.0f || n <= 1) return n;
+	for (i = 0; i < n; ++i)
+		if (a[i].qe > max_qe) max_qe = a[i].qe;
+	if (max_qe <= 0) return n;
+	while ((max_qe >> b_shift) >= 4096) ++b_shift;
+	n_bin = (int32_t)((max_qe - 1) >> b_shift) + 1;
+	memset(cov, 0, n_bin * sizeof(int32_t));
+	memset(top_dens, 0, n_bin * sizeof(float));
+	for (i = k = 0; i < n; ++i) {
+		int32_t b0 = a[i].qs > 0? (int32_t)(a[i].qs >> b_shift) : 0;
+		int32_t b1 = a[i].qe > a[i].qs? (int32_t)((a[i].qe - 1) >> b_shift) : b0;
+		int64_t len = a[i].qe - a[i].qs;
+		float dens = len > 0? (float)a[i].score / (float)len : 1.0f;
+		int32_t b, keep = 0;
+		if (b1 >= n_bin) b1 = n_bin - 1;
+		for (b = b0; b <= b1; ++b) {
+			if (cov[b] == 0) { keep = 1; break; }
+			if (cov[b] <= best_n) {
+				float exp_sc = top_dens[b] * (float)len;
+				if ((float)a[i].score >= exp_sc * pri_ratio || (float)(a[i].score + min_diff) >= exp_sc) {
+					keep = 1;
+					break;
+				}
+			}
+		}
+		if (keep) {
+			for (b = b0; b <= b1; ++b) {
+				if (cov[b] == 0) top_dens[b] = dens;
+				++cov[b];
+			}
+			a[k++] = a[i];
+		}
+	}
+	return k;
+}
+
 static void mp_map_prune(const mp_mopt_t *opt, const mp_midx_t *t, const mp_upidx_t *q, mp_mbucket_t *bl, int32_t l)
 {
 	int32_t i0, i, k, l_max = t->g->n_lvl + q->n_lvl;
 	int32_t is_mid = l < l_max;
-	int32_t best_n = is_mid? (opt->best_n_mid > opt->best_n? opt->best_n_mid : opt->best_n) : opt->best_n;
+	int32_t best_n = is_mid? opt->best_n_mid : opt->best_n;
 	for (i0 = 0, i = 1, k = 0; i <= bl->n; ++i) {
 		if (i == bl->n || bl->a[i0].key>>33 != bl->a[i].key>>33) {
 			int32_t n = i - i0;
 			mp_hit_t *a = &bl->a[i0];
-			mp_sort_hit(n, a, 1);
-			kom_reverse(mp_hit_t, n, a);
-			mp_set_parent(opt->mask_level, INT32_MAX, n, a, 5, 0);
-			mp_select_sub(opt->pri_ratio, 31, best_n, is_mid, &n, a);
+			if (is_mid) {
+				if (opt->pri_ratio > 0.0f && n > 1) {
+					mp_sort_hit(n, a, 1);
+					kom_reverse(mp_hit_t, n, a);
+					n = mp_map_prune_mid(opt->pri_ratio, 31, best_n, n, a);
+				}
+			} else {
+				mp_sort_hit(n, a, 1);
+				kom_reverse(mp_hit_t, n, a);
+				mp_set_parent(opt->mask_level, INT32_MAX, n, a, 5, 0);
+				mp_select_sub(opt->pri_ratio, 31, best_n, &n, a);
+			}
 			memmove(&bl->a[k], a, n * sizeof(mp_hit_t));
 			k += n;
 			i0 = i;
