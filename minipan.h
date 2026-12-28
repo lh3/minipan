@@ -3,7 +3,12 @@
 
 #include <stdint.h>
 
-#define MP_VERSION "0.0"
+#define MP_VERSION "0.1-r142-dirty"
+
+/***************
+ * Definitions *
+ ***************/
+
 #define MP_LVL_MAX 64
 
 typedef enum { MP_AT_32=0, MP_AT_NT, MP_AT_AA, MP_AT_ASCII, MP_AT_BYTE } mp_alphabet_t;
@@ -55,6 +60,20 @@ typedef struct {
 	int32_t min_up_deg;
 } mp_mopt_t;
 
+typedef struct {
+	uint64_t key; // qid<<33 | tid<<1 | rev
+	int64_t ts, te;
+	int64_t qs, qe;
+	int32_t score;
+	uint32_t cnt;
+	int32_t id, parent;
+	int32_t subsc, n_sub;
+} mp_hit_t;
+
+/***************
+ * Public APIs *
+ ***************/
+
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -86,6 +105,7 @@ void mp_norm(mp_raw_t *d);
 // in mapalgo.c
 mp_midx_t *mp_map_index_load(const char *fn, int32_t seed_pre);
 void mp_map_index_destroy(mp_midx_t *g);
+mp_hit_t *mp_map_grammar_chain(const mp_mopt_t *opt, const mp_midx_t *t, const mp_upidx_t *q, int32_t *n_hit);
 
 #ifdef __cplusplus
 }

@@ -211,7 +211,7 @@ typedef struct {
 	mp_hit_t *a;
 } mp_mbucket_t;
 
-static inline int32_t mp_map_level(int32_t n_lvl, const uint64_t *lvl_off, uint64_t x)
+static inline int32_t mp_map_level(int32_t n_lvl, const uint64_t *lvl_off, uint64_t x) // find the level of node x
 {
 	int32_t i;
 	for (i = 0; i <= n_lvl; ++i)
@@ -220,63 +220,28 @@ static inline int32_t mp_map_level(int32_t n_lvl, const uint64_t *lvl_off, uint6
 	return i - 1;
 }
 
-mp_qlift_t *mp_map_build_qlift(const mp_upidx_t *q)
-{
-	uint64_t q_n_node = q->lvl_off[q->n_lvl];
-	uint64_t offmask = (1ULL << q->id_shift) - 1;
-	mp_qlift_t *ql;
-	int64_t vq;
-	int32_t l = q->n_lvl - 1;
-	if (q_n_node == 0 || q->off.a == 0) return 0;
-	ql = kom_calloc(mp_qlift_t, q_n_node);
-	for (vq = (int64_t)q_n_node - 1; vq >= 0; --vq) {
-		uint64_t sq = bpa_get(&q->off, vq), eq = bpa_get(&q->off, vq + 1);
-		while (l > 0 && (uint64_t)vq < q->lvl_off[l]) --l;
-		ql[vq].lvl = l;
-		if (eq - sq == 1) {
-			uint64_t x = q->up[sq];
-			uint64_t p = x >> q->id_shift;
-			uint64_t off1 = (x & offmask) >> 1;
-			int32_t rev1 = (int32_t)(x & 1);
-			ql[vq].p1 = x;
-			ql[vq].p1_lvl = p >= q_n_node? q->n_lvl : ql[p].lvl;
-			if (p >= q_n_node) {
-				ql[vq].root = x;
-			} else if (ql[p].root != 0) {
-				uint64_t y = ql[p].root;
-				uint64_t r = y >> q->id_shift;
-				uint64_t off2 = (y & offmask) >> 1;
-				int32_t rev2 = (int32_t)(y & 1);
-				uint64_t off_new = rev2? off2 - off1 : off2 + off1;
-				ql[vq].root = mp_pack_edge(q->id_shift, r, off_new, rev2 ^ rev1);
-			}
-		}
-	}
-	return ql;
-}
-
 static inline void mp_map_apply_qedge(uint64_t offmask_q, int32_t id_shift, uint64_t x, mp_hit_t *h)
-{
+{ // transform a hit _h_ along with a parent edge _x_, in the query coordinate
 	uint64_t off5 = (x & offmask_q) >> 1;
 	h->key = (x >> id_shift) << 33 | ((h->key & ((1ULL << 33) - 1)) ^ (x & 1));
 	if (x & 1) { int64_t tmp = h->qs; h->qs = off5 - h->qe; h->qe = off5 - tmp; }
 	else { h->qs += off5; h->qe += off5; }
 }
 
-static void mp_map_push_qroot_rec(const mp_mopt_t *opt, const mp_upidx_t *q, const mp_qlift_t *ql, mp_mbucket_t *bmax, mp_hit_t h, int32_t *budget)
-{
+static void mp_map_push_qroot_rec(const mp_mopt_t *opt, const mp_upidx_t *q, const mp_liftr_t *ql, mp_mbucket_t *bmax, mp_hit_t h, int32_t *budget)
+{ // lift h to string root, possibly through multiple paths, if this can be done in *budget times
 	uint64_t q_n_node = q->lvl_off[q->n_lvl];
 	uint64_t offmask_q = (1ULL << q->id_shift) - 1;
 	uint64_t vq = h.key >> 33;
-	while (vq < q_n_node) {
-		if (ql && ql[vq].root != 0) {
+	while (vq < q_n_node) { // vq is not root
+		if (ql && ql[vq].root != 0) { // directly transform to a root coordinate
 			mp_map_apply_qedge(offmask_q, q->id_shift, ql[vq].root, &h);
 			break;
 		}
-		if (ql && ql[vq].p1 != 0) {
+		if (ql && ql[vq].p1 != 0) { // one parent; one level up
 			mp_map_apply_qedge(offmask_q, q->id_shift, ql[vq].p1, &h);
 			vq = h.key >> 33;
-		} else {
+		} else { // multiple parents
 			uint64_t sq = bpa_get(&q->off, vq), eq = bpa_get(&q->off, vq + 1), dq = eq - sq, k;
 			if (dq == 0 || dq > (uint64_t)opt->max_deg || (int64_t)dq > *budget) return;
 			for (k = sq; k < eq && *budget > 0; ++k) {
@@ -293,8 +258,8 @@ static void mp_map_push_qroot_rec(const mp_mopt_t *opt, const mp_upidx_t *q, con
 	bmax->a[bmax->n++] = h;
 }
 
-static inline void mp_map_push_lift_q(const mp_upidx_t *q, const mp_qlift_t *ql, mp_mbucket_t *b, mp_hit_t h, int32_t lt, int32_t lq)
-{
+static inline void mp_map_push_lift_q(const mp_upidx_t *q, const mp_liftr_t *ql, mp_mbucket_t *b, mp_hit_t h, int32_t lt, int32_t lq)
+{ // lift a hit _h_ along its single-parent path
 	uint64_t q_n_node = q->lvl_off[q->n_lvl];
 	uint64_t offmask_q = (1ULL << q->id_shift) - 1;
 	uint64_t vq = h.key >> 33;
@@ -309,7 +274,7 @@ static inline void mp_map_push_lift_q(const mp_upidx_t *q, const mp_qlift_t *ql,
 	bn->a[bn->n++] = h;
 }
 
-static uint64_t mp_map_seeding(const mp_mopt_t *opt, const mp_midx_t *t, const mp_upidx_t *q, const mp_qlift_t *ql, mp_mbucket_t *b) // t for target; q for query
+static uint64_t mp_map_seeding(const mp_mopt_t *opt, const mp_midx_t *t, const mp_upidx_t *q, const mp_liftr_t *ql, mp_mbucket_t *b) // t for target; q for query
 {
 	int32_t shift = 64 - t->seed_pre, l_max = t->g->n_lvl + q->n_lvl;
 	uint64_t i, n_anchor = 0, offmask_g = (1ULL<<t->g->id_shift) - 1, offmask_q = (1ULL<<q->id_shift) - 1;
@@ -418,7 +383,7 @@ static void mp_map_chain_level(const mp_mopt_t *opt, const mp_midx_t *t, const m
 			int32_t j, sc, n_u, k0 = k;
 			uint64_t *u, u0;
 			mp_hit_t *a;
-			if (i - i0 == 1) {
+			if (i - i0 == 1) { // fast pass: only one seed; skip chaining
 				if (l == l_max && opt->min_chn_sc > 0 && max_sc >= opt->min_chn_sc && bl->a[i0].score < opt->min_chn_sc) {
 					i0 = i;
 					continue;
@@ -430,7 +395,7 @@ static void mp_map_chain_level(const mp_mopt_t *opt, const mp_midx_t *t, const m
 				i0 = i;
 				continue;
 			}
-			if (l == l_max && opt->min_chn_sc > 0 && max_sc >= opt->min_chn_sc) {
+			if (l == l_max && opt->min_chn_sc > 0 && max_sc >= opt->min_chn_sc) { // fast pass: skip weak chains at the final level
 				int64_t sum = 0;
 				for (j = i0; j < i; ++j) sum += bl->a[j].score;
 				if (sum < opt->min_chn_sc) {
@@ -441,16 +406,16 @@ static void mp_map_chain_level(const mp_mopt_t *opt, const mp_midx_t *t, const m
 			if (bl->a[i0].key&1)
 				mp_map_flip_tpos(i - i0, &bl->a[i0]);
 			radix_sort_mp_te(&bl->a[i0], &bl->a[i]);
-			sc = mp_lchain_check(max_gap, bw, opt->chn_gap_scale, i - i0, &bl->a[i0]);
-			if (sc < 0)
+			sc = mp_lchain_check(max_gap, bw, opt->chn_gap_scale, i - i0, &bl->a[i0]); // fast pass: test if all seeds form one chain
+			if (sc < 0) // full pass: minibwa chaining
 				mp_lchain_dp(max_gap, bw, opt->max_chn_skip, opt->max_chn_iter, 1, opt->chn_gap_scale, i - i0, &bl->a[i0], &n_u, &u);
-			else n_u = 1, u0 = (uint64_t)sc<<32 | (i - i0), u = &u0;
+			else n_u = 1, u0 = (uint64_t)sc<<32 | (i - i0), u = &u0; // otherwise: all seeds form one chain
 			for (j = 0, a = &bl->a[i0]; j < n_u; ++j) {
 				int32_t n_a = (uint32_t)u[j];
 				mp_hit_t h;
 				mp_map_chain2hit(n_a, a, u[j]>>32, &h);
 				if (h.score > max_sc) max_sc = h.score;
-				bl->a[k++] = h;
+				bl->a[k++] = h; // this overwrites bl->a, which is fine
 				a += n_a;
 			}
 			if (u != &u0) free(u);
@@ -459,7 +424,7 @@ static void mp_map_chain_level(const mp_mopt_t *opt, const mp_midx_t *t, const m
 		}
 	}
 	bl->n = k;
-	if (l == l_max && opt->min_chn_sc > 0 && max_sc >= opt->min_chn_sc) {
+	if (l == l_max && opt->min_chn_sc > 0 && max_sc >= opt->min_chn_sc) { // pruning at the final level
 		for (i = k = 0; i < bl->n; ++i)
 			if (bl->a[i].score >= opt->min_chn_sc)
 				bl->a[k++] = bl->a[i];
@@ -518,13 +483,13 @@ static void mp_map_prune(const mp_mopt_t *opt, const mp_midx_t *t, const mp_upid
 		if (i == bl->n || bl->a[i0].key>>33 != bl->a[i].key>>33) {
 			int32_t n = i - i0;
 			mp_hit_t *a = &bl->a[i0];
-			if (is_mid) {
+			if (is_mid) { // prune mid level
 				if (opt->pri_ratio > 0.0f && n > 1) {
 					mp_sort_hit(n, a, 1);
 					kom_reverse(mp_hit_t, n, a);
 					n = mp_map_prune_mid(opt->pri_ratio, 31, best_n, n, a);
 				}
-			} else {
+			} else { // prune final level with the minibwa algorithm
 				mp_sort_hit(n, a, 1);
 				kom_reverse(mp_hit_t, n, a);
 				mp_set_parent(opt->mask_level, INT32_MAX, n, a, 5, 0);
@@ -538,14 +503,14 @@ static void mp_map_prune(const mp_mopt_t *opt, const mp_midx_t *t, const mp_upid
 	bl->n = k;
 }
 
-#define MP_PROP_BATCH 32
+#define MP_PROP_BATCH 32 // prefetch batch size
 
 typedef struct {
 	int32_t i0, i, lt, lq, lt2, lq2;
 	uint64_t vt, vq, st, et, sq, eq;
 } mp_prop_item_t;
 
-void mp_map_propagate(const mp_mopt_t *opt, const mp_midx_t *t, const mp_upidx_t *q, const mp_qlift_t *ql, mp_mbucket_t *b, int32_t l)
+void mp_map_propagate(const mp_mopt_t *opt, const mp_midx_t *t, const mp_upidx_t *q, const mp_liftr_t *ql, mp_mbucket_t *b, int32_t l)
 {
 	uint64_t mask33 = (1ULL<<33) - 1;
 	uint64_t t_n_node = t->g->lvl_off[t->g->n_lvl], q_n_node = q->lvl_off[q->n_lvl];
@@ -646,10 +611,10 @@ mp_hit_t *mp_map_grammar_chain(const mp_mopt_t *opt, const mp_midx_t *t, const m
 	int32_t i, l_max = t->g->n_lvl + q->n_lvl;
 	mp_hit_t *ret;
 	mp_mbucket_t *b;
-	mp_qlift_t *ql;
+	mp_liftr_t *ql;
 	*n_hit = 0;
 	if (t->g->n_seed == 0 || q->n_seed == 0) return 0;
-	ql = mp_map_build_qlift(q);
+	ql = mp_up_build_liftr(q);
 	b = kom_calloc(mp_mbucket_t, l_max + 1);
 	mp_map_seeding(opt, t, q, ql, b);
 	for (i = 2; i <= l_max; ++i) {

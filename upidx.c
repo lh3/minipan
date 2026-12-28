@@ -410,3 +410,38 @@ mp_upidx_t *mp_up_index_strings(int32_t n_str, uint64_t *len, const char **str0,
 	r = mp_raw_from_build(b, 1); // b is freed here
 	return mp_up_index(r, min_len, max_len, min_deg, 1, 1); // r is freed here
 }
+
+mp_liftr_t *mp_up_build_liftr(const mp_upidx_t *q)
+{ // map each node to the full sequence (i.e., the root) if there is only one path
+	uint64_t q_n_node = q->lvl_off[q->n_lvl];
+	uint64_t offmask = (1ULL << q->id_shift) - 1;
+	mp_liftr_t *ql;
+	int64_t vq;
+	int32_t l = q->n_lvl - 1;
+	if (q_n_node == 0 || q->off.a == 0) return 0;
+	ql = kom_calloc(mp_liftr_t, q_n_node);
+	for (vq = (int64_t)q_n_node - 1; vq >= 0; --vq) {
+		uint64_t sq = bpa_get(&q->off, vq), eq = bpa_get(&q->off, vq + 1);
+		while (l > 0 && (uint64_t)vq < q->lvl_off[l]) --l;
+		ql[vq].lvl = l;
+		if (eq - sq == 1) { // only if there is only one parent
+			uint64_t x = q->up[sq]; // edge
+			uint64_t p = x >> q->id_shift; // parent ID
+			uint64_t off1 = (x & offmask) >> 1;
+			int32_t rev1 = (int32_t)(x & 1);
+			ql[vq].p1 = x;
+			ql[vq].p1_lvl = p >= q_n_node? q->n_lvl : ql[p].lvl;
+			if (p >= q_n_node) { // p is a string ID
+				ql[vq].root = x;
+			} else if (ql[p].root != 0) {
+				uint64_t y = ql[p].root;
+				uint64_t r = y >> q->id_shift;
+				uint64_t off2 = (y & offmask) >> 1;
+				int32_t rev2 = (int32_t)(y & 1);
+				uint64_t off_new = rev2? off2 - off1 : off2 + off1;
+				ql[vq].root = mp_pack_edge(q->id_shift, r, off_new, rev2 ^ rev1);
+			}
+		}
+	}
+	return ql;
+}
