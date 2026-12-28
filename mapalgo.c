@@ -225,10 +225,84 @@ static inline int32_t mp_map_level(int32_t n_lvl, const uint64_t *lvl_off, uint6
 	return i - 1;
 }
 
-static uint64_t mp_map_seeding(const mp_midx_t *t, const mp_upidx_t *q, mp_mbucket_t *b) // t for target; q for query
+mp_qlift_t *mp_map_build_qlift(const mp_upidx_t *q)
 {
-	int32_t shift = 64 - t->seed_pre;
+	uint64_t q_n_node = q->lvl_off[q->n_lvl];
+	uint64_t offmask = (1ULL << q->id_shift) - 1;
+	mp_qlift_t *ql;
+	int64_t vq;
+	int32_t l = q->n_lvl - 1;
+	if (q_n_node == 0 || q->off.a == 0) return 0;
+	ql = kom_calloc(mp_qlift_t, q_n_node);
+	for (vq = (int64_t)q_n_node - 1; vq >= 0; --vq) {
+		uint64_t sq = bpa_get(&q->off, vq), eq = bpa_get(&q->off, vq + 1);
+		while (l > 0 && (uint64_t)vq < q->lvl_off[l]) --l;
+		ql[vq].lvl = l;
+		if (eq - sq == 1) {
+			uint64_t x = q->up[sq];
+			uint64_t p = x >> q->id_shift;
+			uint64_t off1 = (x & offmask) >> 1;
+			int32_t rev1 = (int32_t)(x & 1);
+			ql[vq].p1 = x;
+			ql[vq].p1_lvl = p >= q_n_node? q->n_lvl : ql[p].lvl;
+			if (p >= q_n_node) {
+				ql[vq].root = x;
+			} else if (ql[p].root != 0) {
+				uint64_t y = ql[p].root;
+				uint64_t r = y >> q->id_shift;
+				uint64_t off2 = (y & offmask) >> 1;
+				int32_t rev2 = (int32_t)(y & 1);
+				uint64_t off_new = rev2? off2 - off1 : off2 + off1;
+				ql[vq].root = mp_pack_edge(q->id_shift, r, off_new, rev2 ^ rev1);
+			}
+		}
+	}
+	return ql;
+}
+
+static inline void mp_map_apply_qedge(uint64_t offmask_q, int32_t id_shift, uint64_t x, mp_hit_t *h)
+{
+	uint64_t off5 = (x & offmask_q) >> 1;
+	h->key = (x >> id_shift) << 33 | ((h->key & ((1ULL << 33) - 1)) ^ (x & 1));
+	if (x & 1) { int64_t tmp = h->qs; h->qs = off5 - h->qe; h->qe = off5 - tmp; }
+	else { h->qs += off5; h->qe += off5; }
+}
+
+static void mp_map_push_qroot_rec(const mp_mopt_t *opt, const mp_upidx_t *q, const mp_qlift_t *ql, mp_mbucket_t *bmax, mp_hit_t h, int32_t *budget)
+{
+	uint64_t q_n_node = q->lvl_off[q->n_lvl];
+	uint64_t offmask_q = (1ULL << q->id_shift) - 1;
+	uint64_t vq = h.key >> 33;
+	while (vq < q_n_node) {
+		if (ql && ql[vq].root != 0) {
+			mp_map_apply_qedge(offmask_q, q->id_shift, ql[vq].root, &h);
+			break;
+		}
+		if (ql && ql[vq].p1 != 0) {
+			mp_map_apply_qedge(offmask_q, q->id_shift, ql[vq].p1, &h);
+			vq = h.key >> 33;
+		} else {
+			uint64_t sq = bpa_get(&q->off, vq), eq = bpa_get(&q->off, vq + 1), dq = eq - sq, k;
+			if (dq == 0 || dq > (uint64_t)opt->max_deg || (int64_t)dq > *budget) return;
+			for (k = sq; k < eq && *budget > 0; ++k) {
+				mp_hit_t h2 = h;
+				mp_map_apply_qedge(offmask_q, q->id_shift, q->up[k], &h2);
+				mp_map_push_qroot_rec(opt, q, ql, bmax, h2, budget);
+			}
+			return;
+		}
+	}
+	if (*budget <= 0) return;
+	--(*budget);
+	kom_grow(mp_hit_t, bmax->a, bmax->n, bmax->m);
+	bmax->a[bmax->n++] = h;
+}
+
+static uint64_t mp_map_seeding(const mp_mopt_t *opt, const mp_midx_t *t, const mp_upidx_t *q, const mp_qlift_t *ql, mp_mbucket_t *b) // t for target; q for query
+{
+	int32_t shift = 64 - t->seed_pre, l_max = t->g->n_lvl + q->n_lvl;
 	uint64_t i, n_anchor = 0, offmask_g = (1ULL<<t->g->id_shift) - 1, offmask_q = (1ULL<<q->id_shift) - 1;
+	uint64_t t_n_node = t->g->lvl_off[t->g->n_lvl], q_n_node = q->lvl_off[q->n_lvl];
 	if (q->n_seed == 0) return 0;
 	assert(q->seed_len);
 	for (i = 0; i < q->n_seed; ++i) {
@@ -239,23 +313,28 @@ static uint64_t mp_map_seeding(const mp_midx_t *t, const mp_upidx_t *q, mp_mbuck
 			const mp128_t *st = &t->g->seed[off + j];
 			if (sq->x == st->x) {
 				uint32_t slen = q->seed_len[i];
-				int32_t lt, lq;
-				mp_hit_t *h;
-				mp_mbucket_t *bl;
+				uint64_t ut = st->y >> t->g->id_shift, vq = sq->y >> q->id_shift;
+				mp_hit_t h;
 				int64_t ot = (st->y&offmask_g)>>1, oq = (sq->y&offmask_q)>>1;
 				if ((st->y&1) && ot < slen)
 					continue; // may happen under hash collision
-				lt = mp_map_level(t->g->n_lvl, t->g->lvl_off, st->y>>t->g->id_shift);
-				lq = mp_map_level(q->n_lvl, q->lvl_off, sq->y>>q->id_shift);
-				bl = &b[lt + lq];
-				kom_grow(mp_hit_t, bl->a, bl->n, bl->m);
-				h = &bl->a[bl->n++];
-				h->key = sq->y>>q->id_shift<<33 | st->y>>t->g->id_shift<<1 | ((sq->y ^ st->y) & 1);
-				h->ts = st->y&1? ot - slen : ot;
-				h->te = st->y&1? ot : ot + slen;
-				h->qs = sq->y&1? oq - slen : oq;
-				h->qe = sq->y&1? oq : oq + slen;
-				h->score = slen, h->cnt = 1;
+				memset(&h, 0, sizeof(h));
+				h.key = vq<<33 | ut<<1 | ((sq->y ^ st->y) & 1);
+				h.ts = st->y&1? ot - slen : ot;
+				h.te = st->y&1? ot : ot + slen;
+				h.qs = sq->y&1? oq - slen : oq;
+				h.qe = sq->y&1? oq : oq + slen;
+				h.score = slen, h.cnt = 1;
+				if (ut >= t_n_node) {
+					int32_t budget = opt->max_deg;
+					mp_map_push_qroot_rec(opt, q, ql, &b[l_max], h, &budget);
+				} else {
+					int32_t lt = mp_map_level(t->g->n_lvl, t->g->lvl_off, ut);
+					int32_t lq = vq >= q_n_node? q->n_lvl : ql[vq].lvl;
+					mp_mbucket_t *bl = &b[lt + lq];
+					kom_grow(mp_hit_t, bl->a, bl->n, bl->m);
+					bl->a[bl->n++] = h;
+				}
 				++n_anchor;
 			} else if (st->x > sq->x) {
 				break;
@@ -372,21 +451,24 @@ static void mp_map_prune(const mp_mopt_t *opt, const mp_midx_t *t, const mp_upid
 	bl->n = k;
 }
 
-void mp_map_propagate(const mp_mopt_t *opt, const mp_midx_t *t, const mp_upidx_t *q, mp_mbucket_t *b, int32_t l)
+void mp_map_propagate(const mp_mopt_t *opt, const mp_midx_t *t, const mp_upidx_t *q, const mp_qlift_t *ql, mp_mbucket_t *b, int32_t l)
 {
 	uint64_t mask33 = (1ULL<<33) - 1;
+	uint64_t t_n_node = t->g->lvl_off[t->g->n_lvl], q_n_node = q->lvl_off[q->n_lvl];
+	uint64_t offmask_t = (1ULL<<t->g->id_shift) - 1, offmask_q = (1ULL<<q->id_shift) - 1;
+	int32_t l_max = t->g->n_lvl + q->n_lvl;
 	int32_t i0, i;
 	mp_mbucket_t *bl = &b[l], *bn;
-	if (l == t->g->n_lvl + q->n_lvl) return;
+	if (l == l_max) return;
 	for (i = 1, i0 = 0; i <= bl->n; ++i) {
 		if (i == bl->n || bl->a[i0].key>>1 != bl->a[i].key>>1) {
-			int32_t vt, vq, lt, lq, lt2, lq2, dt, dq, j;
-			uint64_t k, st, et, sq, eq;
+			uint64_t vt, vq, k, st, et, sq, eq;
+			int32_t lt, lq, lt2, lq2, dt, dq, j;
 			mp_hit_t h;
 			vt = (bl->a[i0].key & mask33) >> 1;
 			vq = bl->a[i0].key >> 33;
-			lt = mp_map_level(t->g->n_lvl, t->g->lvl_off, vt);
-			lq = mp_map_level(q->n_lvl, q->lvl_off, vq);
+			lt = vt >= t_n_node? t->g->n_lvl : mp_map_level(t->g->n_lvl, t->g->lvl_off, vt);
+			lq = vq >= q_n_node? q->n_lvl : ql[vq].lvl;
 			lt2 = lt < t->g->n_lvl? lt : MP_LVL_MAX;
 			lq2 = lq < q->n_lvl? lq : MP_LVL_MAX;
 			st = lt < t->g->n_lvl && t->g->off.a? bpa_get(&t->g->off, vt) : 0;
@@ -399,31 +481,52 @@ void mp_map_propagate(const mp_mopt_t *opt, const mp_midx_t *t, const mp_upidx_t
 			if (lt2 <= lq2) { // along t
 				if (dt > opt->max_deg) goto skip_up;
 				for (j = i0; j < i; ++j) {
+					const mp_hit_t *hj = &bl->a[j];
+					int has_qroot = (vq >= q_n_node) || (ql && ql[vq].root != 0);
+					mp_hit_t hq = *hj;
+					if (has_qroot && vq < q_n_node)
+						mp_map_apply_qedge(offmask_q, q->id_shift, ql[vq].root, &hq);
 					for (k = st; k < et; ++k) {
 						uint64_t x = t->g->up[k], tmp;
-						uint64_t off5 = (x & ((1ULL<<t->g->id_shift) - 1)) >> 1;
-						int32_t ut = x >> t->g->id_shift;
-						h = bl->a[j];
-						h.key = (uint64_t)vq << 33 | (uint64_t)ut << 1 | ((x ^ h.key) & 1);
-						if (x&1) tmp = h.ts, h.ts = off5 - h.te, h.te = off5 - tmp;
-						else h.ts += off5, h.te += off5;
-						bn = &b[mp_map_level(t->g->n_lvl, t->g->lvl_off, ut) + lq];
-						kom_grow(mp_hit_t, bn->a, bn->n, bn->m);
-						bn->a[bn->n++] = h;
+						uint64_t off5 = (x & offmask_t) >> 1;
+						uint64_t ut = x >> t->g->id_shift;
+						if (ut >= t_n_node) {
+							if (has_qroot) {
+								h = hq;
+								h.key = (hq.key & ~mask33) | ut << 1 | ((x ^ hq.key) & 1);
+								if (x&1) tmp = h.ts, h.ts = off5 - h.te, h.te = off5 - tmp;
+								else h.ts += off5, h.te += off5;
+								bn = &b[l_max];
+								kom_grow(mp_hit_t, bn->a, bn->n, bn->m);
+								bn->a[bn->n++] = h;
+							} else {
+								int32_t budget = opt->max_deg;
+								h = *hj;
+								h.key = vq << 33 | ut << 1 | ((x ^ hj->key) & 1);
+								if (x&1) tmp = h.ts, h.ts = off5 - h.te, h.te = off5 - tmp;
+								else h.ts += off5, h.te += off5;
+								mp_map_push_qroot_rec(opt, q, ql, &b[l_max], h, &budget);
+							}
+						} else {
+							h = *hj;
+							h.key = vq << 33 | ut << 1 | ((x ^ hj->key) & 1);
+							if (x&1) tmp = h.ts, h.ts = off5 - h.te, h.te = off5 - tmp;
+							else h.ts += off5, h.te += off5;
+							bn = &b[mp_map_level(t->g->n_lvl, t->g->lvl_off, ut) + lq];
+							kom_grow(mp_hit_t, bn->a, bn->n, bn->m);
+							bn->a[bn->n++] = h;
+						}
 					}
 				}
 			} else { // along q
 				if (dq > opt->max_deg) goto skip_up;
 				for (j = i0; j < i; ++j) {
 					for (k = sq; k < eq; ++k) {
-						uint64_t x = q->up[k], tmp;
-						uint64_t off5 = (x & ((1ULL<<q->id_shift) - 1)) >> 1;
-						int32_t uq = x >> q->id_shift;
+						uint64_t x = q->up[k];
+						uint64_t uq = x >> q->id_shift;
 						h = bl->a[j];
-						h.key = (uint64_t)uq << 33 | (uint64_t)vt << 1 | ((x ^ h.key) & 1);
-						if (x&1) tmp = h.qs, h.qs = off5 - h.qe, h.qe = off5 - tmp;
-						else h.qs += off5, h.qe += off5;
-						bn = &b[lt + mp_map_level(q->n_lvl, q->lvl_off, uq)];
+						mp_map_apply_qedge(offmask_q, q->id_shift, x, &h);
+						bn = &b[lt + (uq >= q_n_node? q->n_lvl : ql[uq].lvl)];
 						kom_grow(mp_hit_t, bn->a, bn->n, bn->m);
 						bn->a[bn->n++] = h;
 					}
@@ -440,19 +543,22 @@ mp_hit_t *mp_map_grammar_chain(const mp_mopt_t *opt, const mp_midx_t *t, const m
 	int32_t i, l_max = t->g->n_lvl + q->n_lvl;
 	mp_hit_t *ret;
 	mp_mbucket_t *b;
+	mp_qlift_t *ql;
 	*n_hit = 0;
 	if (t->g->n_seed == 0 || q->n_seed == 0) return 0;
+	ql = mp_map_build_qlift(q);
 	b = kom_calloc(mp_mbucket_t, l_max + 1);
-	mp_map_seeding(t, q, b);
+	mp_map_seeding(opt, t, q, ql, b);
 	for (i = 2; i <= l_max; ++i) {
 		mp_map_chain_level(opt, t, q, &b[i], i);
 		mp_map_prune(opt, t, q, &b[i], i);
 		if (i < l_max) {
-			mp_map_propagate(opt, t, q, b, i);
+			mp_map_propagate(opt, t, q, ql, b, i);
 			free(b[i].a);
 			b[i].a = 0, b[i].n = b[i].m = 0;
 		}
 	}
+	free(ql);
 	*n_hit = b[l_max].n;
 	ret = kom_realloc(mp_hit_t, b[l_max].a, b[l_max].n);
 	free(b);

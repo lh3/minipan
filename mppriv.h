@@ -117,6 +117,12 @@ struct mp_midx_s {
  ************/
 
 typedef struct {
+	uint64_t root; // packed edge (id<<id_shift | off5<<1 | rev) to unique root, or 0 if branching
+	uint64_t p1;   // packed direct parent edge if out-degree == 1, or 0
+	int32_t lvl, p1_lvl;
+} mp_qlift_t;
+
+typedef struct {
 	uint64_t key; // qid<<33 | tid<<1 | rev
 	int64_t ts, te;
 	int64_t qs, qe;
@@ -195,6 +201,7 @@ void mp_lchain_dp(int max_gap, int bw, int max_skip, int max_iter, int min_sc, f
 int32_t mp_lchain_check(int max_gap, int bw, float chn_pen_gap, int64_t n, const mp_hit_t *a);
 
 // in mapalgo.c
+mp_qlift_t *mp_map_build_qlift(const mp_upidx_t *q);
 mp_hit_t *mp_map_grammar_chain(const mp_mopt_t *opt, const mp_midx_t *t, const mp_upidx_t *q, int32_t *n_hit);
 
 /**************************
