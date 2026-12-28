@@ -144,13 +144,13 @@ between AGC and minipan. I have not evaluated that.
 
 ## <a name="ai"></a>Use of AI
 
-Clade Fable and Gemini Neon have played a critical role in the development of
+Claude Fable and Gemini Neon have played a critical role in the development of
 minipan. They suggested or implemented several key features in minipan
 including strand-symmetric grammar (first by Neon), reproducible archive
 (improved by Fable), zstd compression (Neon better than Fable), mapping index
 (Neon better) and the chaining algorithm (Neon). I still lead the design and
-write about 80% of the core algorithm. Commits primarily contributed by AI are
-tagged with a `Co-Authored-By` line in the commit messages.
+write the majority of the core algorithm. Commits primarily contributed by AI
+are tagged with a `Co-Authored-By` line in commit messages.
 
 ## <a name="limit"></a>Limitations
 
