@@ -4,7 +4,7 @@
 # Build minipan
 git clone https://github.com/lh3/minipan.git
 cd minipan
-curl -L https://github.com/meta/zstd/releases/download/v1.6.0/zstd-1.6.0.tar.gz | tar -zxf -
+curl -L https://github.com/meta/zstd/releases/download/v1.6.0/zstd-1.6.0.tar.gz|tar zxf -
 (cd zstd-1.6.0 && make)             # build zstd
 make zstd=zstd-1.6.0
 
@@ -23,11 +23,11 @@ wget https://openhgl.s3.us-east-1.amazonaws.com/human/human579/human579.mpz
 ## Introduction
 
 Minipan compresses *similar* genomes in a pangenome and finds long sequence
-matches against them. It is built on top of [Diego Diaz][dd]'s work on locally
-consistent grammar ([LCG][lcg]) and introduces strand-symmetric LCG and
-LCG-based chaining. Minipan can compress [579 human genomes][openhgl] to 7.3GB
-(versus 3.7GB with [AGC3][agc]) and find long chains for HiFi reads, without
-base alignment, at a speed comparable to [minibwa][mb] with alignment.
+matches against them. It extends [Diego Diaz][dd]'s work on locally consistent
+grammar ([LCG][lcg]) with strand-symmetric LCG and LCG-based chaining. Minipan
+can compress [579 human genomes][openhgl] to 7.3GB (versus 3.7GB with
+[AGC3][agc]) and find long chains for HiFi reads, without base alignment, at a
+speed comparable to [minibwa][mb] with alignment.
 
 Minipan is a *proof-of-concept* project. The output formats may change and more
 functionality may be added in future.
@@ -104,6 +104,48 @@ minipan map -t8 archive.mpz.mpm reads.fq.gz > aln.paf
 Minipan generates a [PAF][paf] file without base alignment. It does not
 compute number of matching bases and alignment block length; it sets mapping
 quality to 0 as mapping quality is expected to be small against a pangenome.
+
+### Comparison to AGC and LCG
+
+[AGC][agc] and [LCG][lcg] are compression tools. They do not support
+approximate string matching.
+
+#### Comparison to LCG
+
+Minipan is *heavily* influenced by LCG. The basic grammar algorithm and data
+structure are learned from LCG. Minipan adds strand-specific grammar for
+nucleotide strings. This helps to reduce the number of phrases on opposite
+strands and it also greatly simplifies string matching. Minipan also supports
+archive merging and its output is reproducible. In terms of archive sizes,
+minipan produces smaller zstd-compressed grammar but larger raw grammar due to
+the lack of grammar simplification in LCG.
+
+#### Comparison to AGC
+
+For near complete human genomes, AGC produces smaller archives. The LCG
+benchmark seems to suggest that AGC is less effective given fragmented contigs.
+Due to distinct data structures, sequence retrieval speed probably differs
+between AGC and minipan. I have not evaluated that.
+
+## Use of AI
+
+Clade Fable and Gemini Neon have played a critical role in the development of
+minipan. They suggested or implemented several key features in minipan
+including strand-symmetric grammar (first by Neon), reproducible archive
+(improved by Fable), zstd compression (Neon better than Fable), mapping index
+(Neon better) and the chaining algorithm (Neon). I still lead the design and
+write about 80% of core algorithm code. Commits primarily contributed by AI are
+flagged with a `Co-Authored-By` line.
+
+## Limitations
+
+To name a few (among many):
+
+* Low compression ratio for non-repetitive string collections
+* No easy to retrieve an entire genome
+* Not supporting memory-mapped files
+* No base alignment
+* Not properly handling recombinations during mapping
 
 [dd]: https://github.com/ddiazdom
 [lcg]: https://github.com/ddiazdom/lcg
