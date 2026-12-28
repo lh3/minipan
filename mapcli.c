@@ -134,35 +134,44 @@ int main_map(int argc, char *argv[])
 	int32_t i, c, ret = 0, seed_pre = 0;
 	int32_t n_thread = MP_DEFAULT_THREAD;
 	int64_t batch_size = 100000000;
-	char *fn_out = 0;
+	char *p, *fn_out = 0;
 	mp_midx_t *t;
 
 	mp_mopt_init(&mo);
-	while ((c = ketopt(&o, argc, argv, 1, "t:K:o:r:g:p:N:D:S:", 0)) >= 0) {
+	while ((c = ketopt(&o, argc, argv, 1, "t:K:o:r:g:p:n:D:S:", 0)) >= 0) {
 		if (c == 't') n_thread = atoi(o.arg);
 		else if (c == 'K') batch_size = kom_parse_num(o.arg, 0);
 		else if (c == 'o') fn_out = o.arg;
-		else if (c == 'r') mo.bw = atoi(o.arg);
-		else if (c == 'g') mo.max_gap = atoi(o.arg);
 		else if (c == 'p') mo.pri_ratio = (float)atof(o.arg);
-		else if (c == 'N') mo.best_n = atoi(o.arg);
-		else if (c == 'D') mo.max_deg = atoi(o.arg);
 		else if (c == 'S') seed_pre = atoi(o.arg);
+		else if (c == 'd') mo.max_deg = kom_parse_num(o.arg, &p);
+		else if (c == 'D') mo.max_deg_prod = kom_parse_num(o.arg, &p);
+		else if (c == 'N') {
+			mo.best_n_mid = kom_parse_num(o.arg, &p);
+			if (*p == ',') mo.best_n = kom_parse_num(p + 1, &p);
+		} else if (c == 'g') {
+			mo.max_gap_mid = kom_parse_num(o.arg, &p);
+			if (*p == ',') mo.max_gap = kom_parse_num(p + 1, &p);
+		} else if (c == 'r') {
+			mo.bw_mid = kom_parse_num(o.arg, &p);
+			if (*p == ',') mo.bw = kom_parse_num(p + 1, &p);
+		}
 	}
 	if (n_thread < 1) n_thread = 1;
 	if (batch_size < 1) batch_size = 1;
 	if (argc - o.ind < 2) {
 		fprintf(stderr, "Usage: minipan %s [options] <idx.mpm> <seq.fa> [...]\n", argv[0]);
 		fprintf(stderr, "Options:\n");
-		fprintf(stderr, "  -t INT      number of threads [%d]\n", n_thread);
-		fprintf(stderr, "  -K NUM      minibatch size in bases [100M]\n");
-		fprintf(stderr, "  -o FILE     output PAF file [stdout]\n");
-		fprintf(stderr, "  -r INT      chaining bandwidth [%d]\n", mo.bw);
-		fprintf(stderr, "  -g INT      max chaining gap [%d]\n", mo.max_gap);
-		fprintf(stderr, "  -p FLOAT    secondary-to-primary score ratio [%g]\n", mo.pri_ratio);
-		fprintf(stderr, "  -N INT      max number of secondary alignments [%d]\n", mo.best_n);
-		fprintf(stderr, "  -D INT      max branch node out-degree [%d]\n", mo.max_deg);
-		fprintf(stderr, "  -S INT      seed prefix bits (0 for auto) [%d]\n", seed_pre);
+		fprintf(stderr, "  -t INT        number of threads [%d]\n", n_thread);
+		fprintf(stderr, "  -K NUM        minibatch size in bases [100M]\n");
+		fprintf(stderr, "  -o FILE       output PAF file [stdout]\n");
+		fprintf(stderr, "  -r NUM[,NUM]  chaining bandwidth [%d,%d]\n", mo.bw_mid, mo.bw);
+		fprintf(stderr, "  -g NUM[,NUM]  max chaining gap [%d,%d]\n", mo.max_gap_mid, mo.max_gap);
+		fprintf(stderr, "  -N NUM[,NUM]  max number of secondary alignments [%d,%d]\n", mo.best_n_mid, mo.best_n);
+		fprintf(stderr, "  -p FLOAT      secondary-to-primary score ratio [%g]\n", mo.pri_ratio);
+		fprintf(stderr, "  -d NUM        max branch node out-degree [%d]\n", mo.max_deg);
+		fprintf(stderr, "  -D NUM        max branch node out-degree product [%d]\n", mo.max_deg_prod);
+		fprintf(stderr, "  -S INT        seed prefix bits (0 for auto) [%d]\n", seed_pre);
 		return 1;
 	}
 
