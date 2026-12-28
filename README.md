@@ -5,8 +5,8 @@
 git clone https://github.com/lh3/minipan.git
 cd minipan
 curl -L https://github.com/meta/zstd/releases/download/v1.6.0/zstd-1.6.0.tar.gz|tar zxf -
-(cd zstd-1.6.0 && make)             # build zstd
-make zstd=zstd-1.6.0
+(cd zstd-1.6.0 && make)             # compile zstd
+make zstd=zstd-1.6.0                # compile minipan
 
 # Download the human579 index (7.3GB)
 wget https://openhgl.s3.us-east-1.amazonaws.com/human/human579/human579.mpz
@@ -57,8 +57,8 @@ compile zstd first as follows:
 ```sh
 cd minipan
 curl -L https://github.com/meta/zstd/releases/download/v1.6.0/zstd-1.6.0.tar.gz|tar zxf -
-(cd zstd-1.6.0 && make)             # build zstd
-make zstd=zstd-1.6.0
+(cd zstd-1.6.0 && make)             # compile zstd
+make zstd=zstd-1.6.0                # compile minipan
 ```
 
 It is worth noting that on 16 CPU threads, minipan compression is about twice
@@ -68,27 +68,20 @@ that is a few times faster than the official zlib.
 
 ### <a name="compress"></a>Compressing a pangenome
 
-To compress multiple similar genomes (`-o` is required):
+A minipan archive can be generated in several ways (`-o` is required):
 ```sh
-minipan build -t16 -o archive.mpz *.fa.gz
-```
-This command line can compress 579 human genomes in less than 2.5 hours.
-We can append new genomes to an existing archive:
-```sh
-minipan build -i old.mpz -t16 -o new.mpz *.fa.gz
-```
-or merge two existing achieves:
-```sh
-minipan merge -o new.mpz -t16 old1.mpz old2.mpz
+minipan build -t16 -o archive.mpz *.fa.gz         # create new
+minipan build -i old.mpz -t16 -o new.mpz *.fa.gz  # append to an existing
+minipan merge -o new.mpz -t16 old1.mpz old2.mpz   # merge existing
 ```
 *Importantly*, merging is done in the compressed space. Merging two archives
 with each containing hundreds of human genomes can be achieved in minutes
 rather than hours. The output binary remains the same as long as the input
-sequence order is the same, i.e., minipan archives are reproducible.
+sequence order is the same&mdash;minipan is reproducible.
 
-Minipan outputs zstd-compressed grammar, aka zgram, by default. The raw grammar
-without compression is more than twice as large but is faster to load.
-We can convert the two formats with:
+Minipan outputs zstd-compressed grammar by default. The raw grammar without
+compression is more than twice as large but faster to load. We can convert
+between the two formats with:
 ```sh
 minipan convert -o archive.mpr -Or archive.mpz
 minipan convert -o archive.mpz -Oz archive.mpr
@@ -96,7 +89,7 @@ minipan convert -o archive.mpz -Oz archive.mpr
 
 ### <a name="extract"></a>Extracting subsequences
 
-We can find the sequence names in a minipan archive with
+We can list the sequence names in a minipan archive with
 ```sh
 minipan stat archive.mpz > archive.stat
 ```
