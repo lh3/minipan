@@ -40,9 +40,9 @@ wget https://openhgl.s3.us-east-1.amazonaws.com/human/human579/human579.mpz
 Minipan compresses *similar* genomes in a pangenome and finds long sequence
 matches against them. It extends [Diego Diaz][dd]'s work on locally consistent
 grammar ([LCG][lcg]) with strand-symmetric LCG and LCG-based chaining. Minipan
-can compress [579 human genomes][openhgl] to 7.3GB (versus 3.7GB with
-[AGC3][agc]) and find long chains for HiFi reads, without base alignment, at a
-speed comparable to [minibwa][mb] with alignment.
+can compress [579 human genomes][openhgl] to 7.3GB and find long approximate
+matches of HiFi reads, without base alignment, at a speed comparable to
+[minibwa][mb] with alignment.
 
 Minipan is a *proof-of-concept* project. The output formats may change and more
 functionality may be added in future.
