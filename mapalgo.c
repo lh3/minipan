@@ -410,6 +410,7 @@ static void mp_map_chain_level(const mp_mopt_t *opt, const mp_midx_t *t, const m
 	int32_t i0, i, k, l_max = t->g->n_lvl + q->n_lvl;
 	int32_t bw = l < l_max? opt->bw_mid : opt->bw;
 	int32_t max_gap = l < l_max? opt->max_gap_mid : opt->max_gap;
+	int32_t max_sc = 0;
 	if (bl->n == 0) return;
 	mp_sort_hit(bl->n, bl->a, 0);
 	for (i0 = 0, i = 1, k = 0; i <= bl->n; ++i) {
@@ -417,6 +418,26 @@ static void mp_map_chain_level(const mp_mopt_t *opt, const mp_midx_t *t, const m
 			int32_t j, sc, n_u, k0 = k;
 			uint64_t *u, u0;
 			mp_hit_t *a;
+			if (i - i0 == 1) {
+				if (l == l_max && opt->min_chn_sc > 0 && max_sc >= opt->min_chn_sc && bl->a[i0].score < opt->min_chn_sc) {
+					i0 = i;
+					continue;
+				}
+				bl->a[k] = bl->a[i0];
+				bl->a[k].id = bl->a[k].parent = bl->a[k].subsc = bl->a[k].n_sub = 0;
+				if (bl->a[k].score > max_sc) max_sc = bl->a[k].score;
+				++k;
+				i0 = i;
+				continue;
+			}
+			if (l == l_max && opt->min_chn_sc > 0 && max_sc >= opt->min_chn_sc) {
+				int64_t sum = 0;
+				for (j = i0; j < i; ++j) sum += bl->a[j].score;
+				if (sum < opt->min_chn_sc) {
+					i0 = i;
+					continue;
+				}
+			}
 			if (bl->a[i0].key&1)
 				mp_map_flip_tpos(i - i0, &bl->a[i0]);
 			radix_sort_mp_te(&bl->a[i0], &bl->a[i]);
@@ -428,6 +449,7 @@ static void mp_map_chain_level(const mp_mopt_t *opt, const mp_midx_t *t, const m
 				int32_t n_a = (uint32_t)u[j];
 				mp_hit_t h;
 				mp_map_chain2hit(n_a, a, u[j]>>32, &h);
+				if (h.score > max_sc) max_sc = h.score;
 				bl->a[k++] = h;
 				a += n_a;
 			}
@@ -437,6 +459,12 @@ static void mp_map_chain_level(const mp_mopt_t *opt, const mp_midx_t *t, const m
 		}
 	}
 	bl->n = k;
+	if (l == l_max && opt->min_chn_sc > 0 && max_sc >= opt->min_chn_sc) {
+		for (i = k = 0; i < bl->n; ++i)
+			if (bl->a[i].score >= opt->min_chn_sc)
+				bl->a[k++] = bl->a[i];
+		bl->n = k;
+	}
 }
 
 static int32_t mp_map_prune_mid(float pri_ratio, int32_t min_diff, int32_t best_n, int32_t n, mp_hit_t *a)
@@ -510,42 +538,64 @@ static void mp_map_prune(const mp_mopt_t *opt, const mp_midx_t *t, const mp_upid
 	bl->n = k;
 }
 
+#define MP_PROP_BATCH 32
+
+typedef struct {
+	int32_t i0, i, lt, lq, lt2, lq2;
+	uint64_t vt, vq, st, et, sq, eq;
+} mp_prop_item_t;
+
 void mp_map_propagate(const mp_mopt_t *opt, const mp_midx_t *t, const mp_upidx_t *q, const mp_qlift_t *ql, mp_mbucket_t *b, int32_t l)
 {
 	uint64_t mask33 = (1ULL<<33) - 1;
 	uint64_t t_n_node = t->g->lvl_off[t->g->n_lvl], q_n_node = q->lvl_off[q->n_lvl];
 	uint64_t offmask_t = (1ULL<<t->g->id_shift) - 1, offmask_q = (1ULL<<q->id_shift) - 1;
 	int32_t l_max = t->g->n_lvl + q->n_lvl;
-	int32_t i0, i;
+	int32_t i0 = 0, i = 1;
 	mp_mbucket_t *bl = &b[l], *bn;
-	if (l == l_max) return;
-	for (i = 1, i0 = 0; i <= bl->n; ++i) {
-		if (i == bl->n || bl->a[i0].key>>1 != bl->a[i].key>>1) {
-			uint64_t vt, vq, k, st, et, sq, eq;
-			int32_t lt, lq, lt2, lq2, dt, dq, j;
+	mp_prop_item_t buf[MP_PROP_BATCH];
+	if (l == l_max || bl->n == 0) return;
+	while (i0 < bl->n) {
+		int32_t nb = 0, m;
+		while (i0 < bl->n && nb < MP_PROP_BATCH) { // stage 1: group keys and prefetch t->g->off
+			mp_prop_item_t *it = &buf[nb++];
+			while (i < bl->n && bl->a[i0].key>>1 == bl->a[i].key>>1) ++i;
+			it->i0 = i0, it->i = i;
+			it->vt = (bl->a[i0].key & mask33) >> 1;
+			it->vq = bl->a[i0].key >> 33;
+			if (it->vt < t_n_node && t->g->off.a)
+				bpa_prefetch(&t->g->off, it->vt);
+			i0 = i, ++i;
+		}
+		for (m = 0; m < nb; ++m) { // stage 2: decode degree ranges and prefetch t->g->up[st]
+			mp_prop_item_t *it = &buf[m];
+			it->lt = it->vt >= t_n_node? t->g->n_lvl : mp_map_level(t->g->n_lvl, t->g->lvl_off, it->vt);
+			it->lq = it->vq >= q_n_node? q->n_lvl : ql[it->vq].lvl;
+			it->lt2 = it->lt < t->g->n_lvl? it->lt : MP_LVL_MAX;
+			it->lq2 = it->lq < q->n_lvl? it->lq : MP_LVL_MAX;
+			it->st = it->lt < t->g->n_lvl && t->g->off.a? bpa_get(&t->g->off, it->vt) : 0;
+			it->et = it->lt < t->g->n_lvl && t->g->off.a? bpa_get(&t->g->off, it->vt + 1) : 0;
+			it->sq = it->lq < q->n_lvl && q->off.a? bpa_get(&q->off, it->vq) : 0;
+			it->eq = it->lq < q->n_lvl && q->off.a? bpa_get(&q->off, it->vq + 1) : 0;
+			if (it->lt2 <= it->lq2 && it->et > it->st && it->et - it->st <= (uint64_t)opt->max_deg)
+				__builtin_prefetch(&t->g->up[it->st], 0, 0);
+		}
+		for (m = 0; m < nb; ++m) { // stage 3: expand
+			mp_prop_item_t *it = &buf[m];
+			uint64_t dt = it->et - it->st, dq = it->eq - it->sq, k;
+			int32_t j;
 			mp_hit_t h;
-			vt = (bl->a[i0].key & mask33) >> 1;
-			vq = bl->a[i0].key >> 33;
-			lt = vt >= t_n_node? t->g->n_lvl : mp_map_level(t->g->n_lvl, t->g->lvl_off, vt);
-			lq = vq >= q_n_node? q->n_lvl : ql[vq].lvl;
-			lt2 = lt < t->g->n_lvl? lt : MP_LVL_MAX;
-			lq2 = lq < q->n_lvl? lq : MP_LVL_MAX;
-			st = lt < t->g->n_lvl && t->g->off.a? bpa_get(&t->g->off, vt) : 0;
-			et = lt < t->g->n_lvl && t->g->off.a? bpa_get(&t->g->off, vt + 1) : 0;
-			sq = lq < q->n_lvl && q->off.a? bpa_get(&q->off, vq) : 0;
-			eq = lq < q->n_lvl && q->off.a? bpa_get(&q->off, vq + 1) : 0;
-			dt = et - st, dq = eq - sq;
-			if (lt2 < MP_LVL_MAX && lq2 < MP_LVL_MAX && (uint64_t)dt * dq > opt->max_deg_prod)
-				goto skip_up;
-			if (lt2 <= lq2) { // along t
-				if (dt > opt->max_deg) goto skip_up;
-				for (j = i0; j < i; ++j) {
+			if (it->lt2 < MP_LVL_MAX && it->lq2 < MP_LVL_MAX && dt * dq > (uint64_t)opt->max_deg_prod)
+				continue;
+			if (it->lt2 <= it->lq2) { // along t
+				if (dt > (uint64_t)opt->max_deg) continue;
+				for (j = it->i0; j < it->i; ++j) {
 					const mp_hit_t *hj = &bl->a[j];
-					int has_qroot = (vq >= q_n_node) || (ql && ql[vq].root != 0);
+					int has_qroot = (it->vq >= q_n_node) || (ql && ql[it->vq].root != 0);
 					mp_hit_t hq = *hj;
-					if (has_qroot && vq < q_n_node)
-						mp_map_apply_qedge(offmask_q, q->id_shift, ql[vq].root, &hq);
-					for (k = st; k < et; ++k) {
+					if (has_qroot && it->vq < q_n_node)
+						mp_map_apply_qedge(offmask_q, q->id_shift, ql[it->vq].root, &hq);
+					for (k = it->st; k < it->et; ++k) {
 						uint64_t x = t->g->up[k], tmp;
 						uint64_t off5 = (x & offmask_t) >> 1;
 						uint64_t ut = x >> t->g->id_shift;
@@ -561,34 +611,32 @@ void mp_map_propagate(const mp_mopt_t *opt, const mp_midx_t *t, const mp_upidx_t
 							} else {
 								int32_t budget = opt->max_deg;
 								h = *hj;
-								h.key = vq << 33 | ut << 1 | ((x ^ hj->key) & 1);
+								h.key = it->vq << 33 | ut << 1 | ((x ^ hj->key) & 1);
 								if (x&1) tmp = h.ts, h.ts = off5 - h.te, h.te = off5 - tmp;
 								else h.ts += off5, h.te += off5;
 								mp_map_push_qroot_rec(opt, q, ql, &b[l_max], h, &budget);
 							}
 						} else {
 							h = *hj;
-							h.key = vq << 33 | ut << 1 | ((x ^ hj->key) & 1);
+							h.key = it->vq << 33 | ut << 1 | ((x ^ hj->key) & 1);
 							if (x&1) tmp = h.ts, h.ts = off5 - h.te, h.te = off5 - tmp;
 							else h.ts += off5, h.te += off5;
-							mp_map_push_lift_q(q, ql, b, h, mp_map_level(t->g->n_lvl, t->g->lvl_off, ut), lq);
+							mp_map_push_lift_q(q, ql, b, h, mp_map_level(t->g->n_lvl, t->g->lvl_off, ut), it->lq);
 						}
 					}
 				}
 			} else { // along q
-				if (dq > opt->max_deg) goto skip_up;
-				for (j = i0; j < i; ++j) {
-					for (k = sq; k < eq; ++k) {
+				if (dq > (uint64_t)opt->max_deg) continue;
+				for (j = it->i0; j < it->i; ++j) {
+					for (k = it->sq; k < it->eq; ++k) {
 						uint64_t x = q->up[k];
 						uint64_t uq = x >> q->id_shift;
 						h = bl->a[j];
 						mp_map_apply_qedge(offmask_q, q->id_shift, x, &h);
-						mp_map_push_lift_q(q, ql, b, h, lt, uq >= q_n_node? q->n_lvl : ql[uq].lvl);
+						mp_map_push_lift_q(q, ql, b, h, it->lt, uq >= q_n_node? q->n_lvl : ql[uq].lvl);
 					}
 				}
 			}
-skip_up:
-			i0 = i;
 		}
 	}
 }
