@@ -63,7 +63,7 @@ lchain.o: mppriv.h minipan.h zgram.h bytesmap.h bpa.h kommon.h
 main.o: mppriv.h minipan.h zgram.h bytesmap.h bpa.h kommon.h ketopt.h
 mapalgo.o: mppriv.h minipan.h zgram.h bytesmap.h bpa.h kommon.h ksort.h
 mapcli.o: mppriv.h minipan.h zgram.h bytesmap.h bpa.h ketopt.h kthread.h
-mapcli.o: kseq.h minigz.h
+mapcli.o: kseq.h kommon.h minigz.h
 merge.o: mppriv.h minipan.h zgram.h bytesmap.h bpa.h kommon.h xxh-lite.h
 minigz.o: minigz.h
 misc.o: mppriv.h minipan.h zgram.h bytesmap.h bpa.h kommon.h
