@@ -38,54 +38,49 @@ Given a string $T$, we break it at every offset $i$ that satisfies $f(T[i-1])>f(
 Such $i$ is called a \emph{break} and a substring between two adjacent breaks is a \emph{phrase}.
 The fingerprint of a phrase $X$, which will become a symbol in the new alphabet,
 is computed by $h(f(X))$ where $h:\mathbb{N}_0^*\to\mathbb{N}_0$ is a hash function.
-Algorithm~\ref{algo:ordinary} gives the procedure for constructing the grammar
-which returns a set of rules $\mathcal{R}_l$ at each level and the starting nonterminal for each input string.
+Algorithm~\ref{algo:ordinary} gives the procedure for constructing the grammar.
+It uses a global hash map $\mathcal{H}$ to name new nonterminals.
 
 \begin{center}\begin{minipage}{0.5\textwidth}
 \begin{algorithm}[H]
 	\caption{Grammar construction for ordinary text}\label{algo:ordinary}
 	\begin{algorithmic}[1]
-		\Function{NamePhrase}{$\mathcal{H},f',f,X$}
+		\Function{NamePhrase}{$\mathcal{H},f,X,m_0$}
 			\If{$X\not\in\mathcal{H}$}
-				\State $u\gets|\mathcal{H}|$
+				\State $u\gets|\mathcal{H}|+m_0$\Comment{Name a new nonterminal}
 				\State $\mathcal{H}(X)\gets u$
-				\State $f'[u]\gets h(f(X))$
+				\State $f[u]\gets h(f(X))$
 			\EndIf
 			\State\Return{$\mathcal{H}(X)$}
 		\EndFunction
-		\Function{ParseString}{$\mathcal{H},f',f,T$}
+		\Function{ParseString}{$\mathcal{H},f,T,m_0$}
 			\State $T'\gets\epsilon$
 			\State $i\gets0$
 			\For{$j\gets1$ {\bf to} $|T|-2$}
 				\If{$f[T[j-1]]>f[T[j]]<f[T[j+1]]$}
-					\State $T'\gets T'\circ\Call{NamePhrase}{\mathcal{H},f',f,T[i,j)}$
+					\State $T'\gets T'\circ\Call{NamePhrase}{\mathcal{H},f,T[i,j),m_0}$
 					\State $i\gets j$
 				\EndIf
 			\EndFor
-			\State\Return{$T'\circ\Call{NamePhrase}{\mathcal{H},f',f,T[i,|T|)}$}
+			\State\Return{$T'\circ\Call{NamePhrase}{\mathcal{H},f,T[i,|T|),m_0}$}
 		\EndFunction
-		\Function{BuildGrammar}{$m,\mathcal{T}$}
-			\For{$a\gets0$ {\bf to} $m-1$}
+		\Function{BuildGrammar}{$m_0,\mathcal{T}$}
+			\For{$a\gets0$ {\bf to} $m_0-1$}
 				\State $f_0[a]\gets h(a)$
 			\EndFor
-			\State $l_{\max}\gets0$
+			\State $\mathcal{H}\gets\mbox{empty hash table}$
 			\For{$k\gets0$ {\bf to} $|\mathcal{T}|-1$}
-				\State $l\gets1$
 				\State $T\gets \mathcal{T}_k$
 				\Repeat
-					\State $T\gets\Call{ParseString}{\mathcal{H}_l,f_l,f_{l-1},T}$
-					\State $l\gets l+1$
+					\State $T\gets\Call{ParseString}{\mathcal{H},f,T,m_0}$
 				\Until{$|T|=1$}
-				\State $l_{\max}\gets\max\{l_{\max},l-1\}$
-				\State $S[k]\gets (l-1,T[0])$
+				\State $S[k]\gets T[0]$
 			\EndFor
-			\For{$l\gets1$ {\bf to} $l_{\max}$}
-				\State $\mathcal{R}_l\gets\emptyset$
-				\For{$(X,u)\in\mathcal{H}_l$}\Comment{Enumerate key-value pairs}
-					\State $\mathcal{R}_l\gets\mathcal{R}_l\cup \{u\to X\}$
-				\EndFor
+			\State $\mathcal{R}\gets\emptyset$\Comment{Set of production rules}
+			\For{$(X,u)\in\mathcal{H}$}\Comment{Enumerate key-value pairs}
+				\State $\mathcal{R}\gets\mathcal{R}\cup \{u\to X\}$
 			\EndFor
-			\State\Return{$(\{\mathcal{R}_l\}_l,S)$}
+			\State\Return{$(|\mathcal{H}|,\mathcal{R},S)$}
 		\EndFunction
 	\end{algorithmic}
 \end{algorithm}
@@ -132,6 +127,7 @@ the gap hash values of $\neg T$ are the reverse of the hash values of $T$.
 If we break $T$ at offset $i$ satisfying $g(T[i-2],T[i-1])>g(T[i-1],T[i])<g(T[i],T[i+1])$,
 the resulting phrases will be the reverse complements of the phrases we obtain from $\neg T$.
 Algorithm~\ref{algo:parse-nt} describes the parsing of nucleotide strings.
+It uses the same {\sc BuildGrammar}() function in Algorithm~\ref{algo:ordinary}.
 Importantly, we need to make sure $f'[2k]\not=f'[2k+1]$ unless phrase $X$ is a palindrome (Line 17).
 Also on Line 10, when $f(Y)=f(\neg Y)$ but $Y\not=\neg Y$,
 both $Y$ and $\neg Y$ will be stored in $\mathcal{H}$.
@@ -152,30 +148,30 @@ This does not affect the correctness of the algorithm.
 			\EndFor
 			\State\Return{$Y$}
 		\EndFunction
-		\Function{NamePhraseNT}{$\mathcal{H},f',f,Y$}
+		\Function{NamePhraseNT}{$\mathcal{H},f,Y,m_0$}
 			\State $X\gets \Call{RC}{Y,f}$ {\bf if} $f(\Call{RC}{Y,f})<f(Y)$ {\bf else} $Y$
 			\If{$X\not\in\mathcal{H}$}\Comment{$\mathcal{H}$ mostly stores canonical phrases}
-				\State $u\gets|\mathcal{H}|$
+				\State $u\gets|\mathcal{H}|+m_0$\Comment{Name a new canonical nonterminal}
 				\State $\mathcal{H}(X)\gets u$
-				\State $f'[2u]\gets h(f(X))$
-				\State $f'[2u+1]\gets h(f(\Call{RC}{X,f}))$
-				\If{$X\not=\Call{RC}{X,f}$ {\bf and} $f'[2u]=f'[2u+1]$}
-					\State $f'[2u+1]\gets f'[2u]+1$\Comment{Force different fingerprints}
+				\State $f[2u]\gets h(f(X))$
+				\State $f[2u+1]\gets h(f(\Call{RC}{X,f}))$
+				\If{$X\not=\Call{RC}{X,f}$ {\bf and} $f[2u]=f[2u+1]$}
+					\State $f[2u+1]\gets f[2u]+1$\Comment{Force different fingerprints}
 				\EndIf
 			\EndIf
 			\State $s\gets 0$ {\bf if} $X=Y$ {\bf else} $1$
 			\State \Return{$2\mathcal{H}(X)+s$}
 		\EndFunction
-		\Function{ParseStringNT}{$\mathcal{H},f',f,T$}
+		\Function{ParseStringNT}{$\mathcal{H},f,T,m_0$}
 			\State $T'\gets\epsilon$
 			\State $i\gets0$
 			\For{$j\gets2$ {\bf to} $|T|-2$}
 				\If{$\Call{GH}{T,f,j-1}>\Call{GH}{T,f,j}<\Call{GH}{T,f,j+1}$}
-					\State $T'\gets T'\circ\Call{NamePhraseNT}{\mathcal{H},f',f,T[i,j)}$
+					\State $T'\gets T'\circ\Call{NamePhraseNT}{\mathcal{H},f,T[i,j),m_0}$
 					\State $i\gets j$
 				\EndIf
 			\EndFor
-			\State \Return{$T'\circ\Call{NamePhraseNT}{\mathcal{H},f',f,T[i,|T|)}$}
+			\State \Return{$T'\circ\Call{NamePhraseNT}{\mathcal{H},f,T[i,|T|),m_0}$}
 		\EndFunction
 	\end{algorithmic}
 \end{algorithm}
@@ -186,27 +182,53 @@ This does not affect the correctness of the algorithm.
 \includegraphics[width=.855\textwidth]{toy-strand.pdf}
 \end{figure}
 
-\section{Properties of nucleotide grammars}
+\section{A nucleotide grammar as a directed acyclic graph}
 
-Let $\Sigma_l$ be the alphabet at level $l$.
-$\Sigma_0=\Sigma'_D$.
-At $l>0$, if there are $m$ canonical phrases, $\Sigma_l$ consists of integers in range $[0,2m)$.
-If $a\not=\neg a$, $\neg a=a\oplus1$.
-A grammar is a set of rule sets $\{\mathcal{R}_l\}_l$ where $l=0,1,\ldots,l_{\max}$ is the level.
-A \emph{nonterminal} is a 2-tuple $(l,u)$ where $u\in\Sigma_l$.
-$\alpha_l:\Sigma_l\to\Sigma^*_{l-1}$ finds the \emph{right-hand side} of a nonterminal in $\mathcal{R}_l$.
-If $\alpha_l(u)=v_0\cdots v_{n-1}$, $\alpha(\neg u)=\neg v_{n-1}\cdots\neg v_0$.
-In implementation, we only store one rule in $\mathcal{R}_l$.
-$\sigma(l,u)\in\Sigma_D^*$ is the nucleotide string derived from $(l,u)$.
-$\sigma(l,u)=\neg\sigma(l,\neg u)$.
-$\ell(l,u)=|\sigma(l,u)|$ is the length of the nucleotide string derived from $(l,u)$.
+In Algorithm~\ref{algo:parse-nt}, the global hash map $\mathcal{H}$ stores canonical phrases and names canonical nonterminals only.
+Let $V$ be the set of cananical nonterminals.
+The nucleotide grammar constructed above can be notated by $\mathcal{G}=(V\times\{+1,-1\},\Sigma_D,\mathcal{R})$
+where $V\times\{+1,-1\}$ is the stranded nonterminal set, $\Sigma_D$ is the DNA alphabet
+and $\mathcal{R}$ is the set of production rules at each level.
+Given $v\in V$, $\ell(v)$ is its level and $\sigma(v)$ is the string derived from $(v,0)$.
+If $\ell(v)=1$, a rule takes the form $(v,0)\to\sigma(v)$;
+if $\ell(v)>1$, a rule takes the form $(v,0)\to(u_0,s_0)(u_1,s_1)\cdots(u_{n-1},s_{n-1})$
+where $u_i\in V$ and $s_i\in\{+1,-1\}$ is the strand of $u_i$.
+Introduce $\delta(v,u_i)=s_i$ as the strand of $u_i$ relative to $v$ in this rule,
+and
+\[
+\phi(u_i)=\sum_{j=0}^{i-1}|\sigma(u_j)|+\frac{1-\delta(v,u_i)}{2}\cdot|\sigma(u_i)|
+\]
+as the offset of the 5'-end of $u_i$,
+i.e., $\phi(u_i)$ is the left-end offset if $u_i$ is on the forward strand of $v$; otherwise $\phi(u_i)$ is the right-end offset.
 
-A \emph{hit} between a query string $P\in\Sigma_D^*$ and a nonterminal $(l,u)$ is a 6-tuple $(l,u,p,q,x,y)$,
-$0\le p<q\le\ell(l,u)$ and $0\le x<y\le|P|$.
-Suppose $\alpha_l(u)=v_0\cdots v_{n-1}$.
-If we know hits between $P$ and some $(l-1,v_i)$, we can chain these hits to compute, possibly multiple, hits between $P$ and $(l,u)$ with the minimap2 chaining algorithm.
-In a special case, if only one $v_i$ in $\alpha_l(u)$ hits to $P$, we move up without chaining.
-At higher levels, we keep up to $k$ best chains.
-When $(l,u)\in S$ in Algorithm~\ref{algo:ordinary}, we can report the coordinate of a hit.
+We can derive a DAG $G=(V,E)$ from $\mathcal{G}$:
+for each rule $(v,0)\to (u_0,s_0)(u_1,s_1)\cdots (u_{n-1},s_{n-1})$, we add each directed edge $v\to u_i$ to $E$.
+Once we know $\delta$ and $\phi$ for all edges, we can reconstruct grammar $\mathcal{G}$ from graph $G$.
+We can further extend the definition of $\delta$ and $\phi$ to a path.
+On a path $v\to u\to w$, $\delta(v\to u\to w)=\delta(v,u)\delta(u,w)$ and $\phi(v\to u\to w)=\phi(v,u)+\delta(v,u)\phi(u,w)$.
+We can thus find the position of $w$ in all its ancestors.
+Following common notations in graph theory,
+we use $N^+(v)=\{u:v\to u\}$ for the out-neighborhood of $v$
+and $\deg^+(v)=|N^+(v)|$ for the out-degree;
+similarly, $\deg^-(v)$ is the in-degree of $v$.
+
+\section{Seeding and chaining on grammar-derived graphs}
+
+The $l$-\emph{frontier} of $G$ is a set $F_l\subset V$:
+$v\in F_l$ if and only if $|\sigma(v)|\ge l$ and $\exists u\in N^+(v)$ such that $|\sigma(u)|<l$.
+Any string $l$ or longer that can be derived from grammar $\mathcal{G}$ can be composed of phrases in $F_l$.
+
+Given two DAGs $G=(V,E)$ and $G'=(V',E')$, a \emph{hit} is a 7-tuple $(v,x,y,v',x',y',s)$
+where $v\in V$, $v'\in V'$, $s\in\{+1,-1\}$, $0\le x<y\le|\sigma(v)|$ and $0\le x'<y'\le|\sigma(v')|$.
+We initialize seed hits with
+\[
+\{(v,0,|\sigma(v)|,v',0,|\sigma(v)|,1):\mbox{$v\in F_l$, $v'\in F'_l$ and $\sigma(v)=\sigma(v')$}\}
+\]
+If $u\to v$, hit $(v,x,y,v',x',y',s)$ can be \emph{lifted} to $u$
+as $(u,x+\phi(u,v),y+\phi(u,v),v',x',y',s\delta(u,v))$ if $\delta(u,v)>0$,
+or $(u,\phi(u,v)-y,\phi(u,v)-x,v',x',y',s\delta(u,v))$ otherwise.
+When there are multiple colinear hits between $v$ and $v'$ on the same strand, we can chain them into a new hit.
+We can find hits between strings in $G$ and $G'$ by repeating these steps
+until $v$ corresponds to a string in $G$ and $v'$ to a string in $G'$.
 
 \end{document}

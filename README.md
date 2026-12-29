@@ -44,7 +44,7 @@ can compress [579 human genomes][openhgl] to 7.3GB and find long approximate
 matches of HiFi reads, without base alignment, at a speed comparable to
 [minibwa][mb] with alignment.
 
-Minipan is a *proof-of-concept* project. The output formats may change and more
+Minipan is *work-in-progress*. The output formats may change and more
 functionality may be added in future.
 
 ## <a name="uguide"></a>Users' Guide
