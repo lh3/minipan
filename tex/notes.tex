@@ -14,6 +14,7 @@
 \usepackage{natbib}
 \makeatletter
 \algrenewcommand\ALG@beginalgorithmic{\footnotesize}
+\renewcommand{\ttdefault}{cmtt}
 \makeatother
 
 \title{Pangenome compression and approximate long string matching with strand-symmetric grammar}
@@ -70,7 +71,7 @@ a special case of straight-line program (SLP).
 Both AGC and LCG can extract a substring without decompressing the entire string.
 
 It is possible for string matching in compressed grammar space~\citep{DBLP:journals/talg/ChristiansenEKN21,DBLP:conf/spire/Diaz-DominguezN21}.
-However, development focuses on exact string matching
+However, past development has focused on exact string matching
 which is limited in biological applications and can already be achieved with BWT-based data structures.
 The double-strandness of DNA strings further brings a new problem:
 identical DNA strings on opposite strands would lead to distinct rules.
@@ -287,16 +288,17 @@ of its reverse complement is $f(\overline{X})=29-h(X)$.
 
 In Algorithm~\ref{algo:parse-nt}, the global hash map $\mathcal{H}$ stores canonical phrases and names canonical nonterminals only.
 Let $V$ be the set of cananical nonterminals.
-The nucleotide grammar constructed above can be notated by $\mathcal{G}=(V,\Sigma_D,\mathcal{R})$
-where $V$ is the set of nonterminals (or canonical phrases), $\Sigma_D$ is the DNA alphabet
+The nucleotide grammar constructed above can be notated by $\mathcal{G}=(V,S,\Sigma_D,\mathcal{R})$
+where $V$ is the set of nonterminals (or canonical phrases),
+$S$ is the list of starting noterminals computed in Algorithm~\ref{algo:ordinary},
+$\Sigma_D$ is the DNA alphabet
 and $\mathcal{R}$ is the set of production rules at each level.
 Given $v\in V$, $\ell(v)$ is its level and $\sigma(v)$ is the string derived from $v$.
 At $\ell(v)=1$, a rule takes the form $v\to\sigma(v)$;
 if $\ell(v)>1$, a rule takes the form $v\to(u_0,s_0)(u_1,s_1)\cdots(u_{n-1},s_{n-1})$
 where $u_i\in V$ and $s_i\in\{0,1\}$ is the strand of $u_i$, with 0 for the forward strand and 1 for the reverse complement.
 Introduce $\delta(v,u_i)=s_i$ as the strand of $u_i$ relative to $v$ in this rule,
-and
-$\phi(u_i)=\sum_{j=0}^i|\sigma(u_j)|+(\delta(v,u_i)-1)\cdot|\sigma(u_i)|$
+and $\phi(u_i)=\sum_{j=0}^i|\sigma(u_j)|+(\delta(v,u_i)-1)\cdot|\sigma(u_i)|$
 as the offset of the 5'-end of $u_i$,
 i.e., $\phi(u_i)$ is the left-end offset if $u_i$ is on the forward strand of $v$; otherwise $\phi(u_i)$ is the right-end offset.
 
@@ -312,24 +314,91 @@ and $\deg^+(v)=|N^+(v)|$ for the out-degree.
 
 \subsection{Seeding and chaining on grammar-derived graphs}
 
-The $l$-\emph{frontier} of $G$ is a set $F_l\subset V$:
-$v\in F_l$ if and only if $|\sigma(v)|\ge l$ and $\exists u\in N^+(v)$ such that $|\sigma(u)|<l$.
-Any string $l$ or longer that can be derived from grammar $\mathcal{G}$ can be composed of phrases in $F_l$.
+The $L$-\emph{frontier} of $G$ is a set $\mathcal{F}_L(G)\subset V$:
+$v\in \mathcal{F}_L(G)$ if and only if $|\sigma(v)|\ge L$ and $\exists u\in N^+(v)$ such that $|\sigma(u)|<L$.
+Any string of length $\ge L$ that can be derived from grammar $\mathcal{G}$ can be composed of phrases in $\mathcal{F}_L(G)$.
+Also, $\mathcal{S}(G)$ is the set of nonterminals that would lead an input string.
+It can be computed from the $S$ array constructed by Algorithm~\ref{algo:ordinary} at Line 24.
 
-Given two DAGs $G=(V,E)$ and $G'=(V',E')$, a \emph{hit} is a 7-tuple $(v,x,y,v',x',y',s)$
+Given two DAGs $G=(V,E)$ and $G'=(V',E')$, a \emph{hit} between them is a 7-tuple $(v,x,y,v',x',y',s)$
 where $v\in V$, $v'\in V'$, $s\in\{0,1\}$, $0\le x<y\le|\sigma(v)|$ and $0\le x'<y'\le|\sigma(v')|$.
-We initialize seed hits with
+To describe the grammar chaining algorithm,
+introduce $B_l$ for the set of hits $(v,x,y,v',x',y',s)$ such that $\ell(v)+\ell(v')=l$
+and
 \[
-\{(v,0,|\sigma(v)|,v',0,|\sigma(v)|,1):\mbox{$v\in F_l$, $v'\in F'_l$ and $\sigma(v)=\sigma(v')$}\}
+B_l|_{\tilde{v},\tilde{v}',\tilde{s}}=\{(v,x,y,v',x',y',s)\in B_l:v=\tilde{v},v'=\tilde{v}',s=\tilde{s}\}
 \]
-If $u\to v$, hit $(v,x,y,v',x',y',s)$ can be \emph{lifted} to $u$
-as $(u,x+\phi(u,v),y+\phi(u,v),v',x',y',s\oplus\delta(u,v))$ if $\delta(u,v)=0$ (on the forward strand),
-or $(u,\phi(u,v)-y,\phi(u,v)-x,v',x',y',s\oplus\delta(u,v))$ otherwise.
-When there are multiple colinear hits between $v$ and $v'$ on the same strand, we can chain them into a new hit.
-We can find hits between strings in $G$ and $G'$ by repeating these steps
-until $v$ corresponds to a string in $G$ and $v'$ to a string in $G'$.
+is a subset of $B_l$ constrained on a specified vertex pair with orientation.
+
+In Algorithm~\ref{algo:chain}, we first find exact seed matches
+by intersecting the $L$-frontier of both $G$ and $G'$ (Line 2--4).
+At each combined level $l$, we chain hits in $B_l|_{v,v',s}$ with a standard two-string chaining algorithm {\sc Chain}()
+which finds chains of colinear hits and returns the chains as a new set of hits.
+This function is not described in Algorithm~\ref{algo:chain}.
+We then lift each chain to parent vertices.
+Later on these parent vertices, there may be colinear hits from different paths in $G$ and $G'$.
+We chain such colinear hits into new hits and repeat this process while collecting chains between input strings (Line 12--13).
+
+For the grammar of a real human pangenome, a hit to an ALU repeat may be lifted to millions of phrases at high level.
+To reduce the search space in such a case, we prune weak chains at query vertices $v'$ in $G'$ (Line 10).
+This is a critical heuristic to maintain reasonable practical performance.
+In theory, we can apply Algorithm~\ref{algo:chain} to the grammar of a pangenome and the grammar of high-coverage HiFi reads.
+In implementation, we only optimized it for chaining individual long read or a small number of long reads.
+
+\begin{center}\begin{minipage}{0.65\textwidth}
+\begin{algorithm}[H]
+	\caption{Grammar chaining}\label{algo:chain}
+	\begin{algorithmic}[1]
+		\Function{GrammarChain}{$G,G',L$}\Comment{$G$ for a pangenome}
+			\ForAll{$v\in \mathcal{F}_L(G)$, $v'\in \mathcal{F}_L(G')$ and $\sigma(v)=\sigma(v')$}\Comment{Seeding}
+				\State $k\gets\ell(v)+\ell(v')$
+				\State $B_k\gets B_k\cup\{(v,0,|\sigma(v')|,v',0,|\sigma(v')|,0)\}$
+			\EndFor
+			\State $C\gets\emptyset$\Comment{Final chains between strings in $G$ and $G'$}
+			\For{$l\gets 2$ {\bf to} $\ell(G)+\ell(G')$}
+				\State $B'\gets\emptyset$
+				\ForAll{$(v,v',s)$ present in $B_l$}
+					\State $B'\gets B'\cup \Call{Chain}{B_l|_{v,v',s}}$
+				\EndFor
+				\State Keep top 200 chains for each $v'$ in $B'$ (heuristic)
+				\ForAll{$(v,x,y,v',x',y',s)\in B'$}
+					\If{$v\in\mathcal{S}(G)$ {\bf and} $v'\in\mathcal{S}(G')$}
+						\State $C\gets C\cup \{(v,x,y,v',x',y',s)\}$
+					\EndIf
+					\If{$\ell(v)\le\ell(G)$ {\bf and} $\ell(v)\le \ell(v')$}
+						\ForAll{$u\in N_G^-(v)$}\Comment{Traverse all parents of $v$ in $G$}
+							\State $k\gets\ell(u)+\ell(v')$
+							\If{$\delta(u,v)=0$}
+								\State $B_k\gets B_k\cup\{(u,x+\phi(u,v),y+\phi(u,v),v',x',y',s)\}$
+							\Else
+								\State $B_k\gets B_k\cup\{(u,\phi(u,v)-y,\phi(u,v)-x,v',x',y',s\oplus1)\}$
+							\EndIf
+						\EndFor
+					\ElsIf{$\ell(v')\le\ell(G')$}
+						\ForAll{$u'\in N_{G'}^-(v')$}\Comment{Traverse all parents of $v'$ in $G'$}
+							\State $k\gets\ell(v)+\ell(u')$
+							\If{$\delta(u',v')=0$}
+								\State $B_k\gets B_k\cup\{(v,x,y,u',x'+\phi(u',v'),y'+\phi(u',v'),s)\}$
+							\Else
+								\State $B_k\gets B_k\cup\{(v,x,y,u',\phi(u',v')-y',\phi(u',v')-x',s\oplus1)\}$
+							\EndIf
+						\EndFor
+					\EndIf
+				\EndFor
+			\EndFor
+			\State \Return{$C$}
+		\EndFunction
+	\end{algorithmic}
+\end{algorithm}
+\end{minipage}\end{center}
 
 \section{Results}
+
+\begin{figure}[bt]
+\includegraphics[width=\textwidth]{new-phrases.pdf}
+\caption{Number of new phrases per genome as
+579 high-quality human genomes are inserted to the grammar one by one.}\label{fig:new-phrase}
+\end{figure}
 
 We implement strand-symmetric LCG and the grammar chaining algorithms in minipan (\url{https://github.com/lh3/minipan}).
 As we noticed that decompressing gzipped genomes with the system zlib is slower than grammar compression,
@@ -337,7 +406,15 @@ we vibe-coded a faster gzip decompression library.
 We applied minipan to 579 high-quality genomes collected by us (\url{https://github.com/lh3/OpenHGL}).
 It took 2.3 hours over 16 CPU threads to compress 1.74 Tb of data to a 16.9 GB grammar containing $\sim$906 million rules.
 The peak memory is 54 GB.
-The grammar consists of three large integer arrays at each level.
+As is shown in Fig.~\ref{fig:new-phrase},
+for the first $\sim$300 genomes, the number of new phrases drops with the number of genomes already encoded in the grammar.
+The curve then plateaus.
+A possible explanation is that the recent rapid expansion of human populations
+introduced many private variants that are not captured by other genomes.
+If true, the observation implies that the size of the grammar, or of any compressed data structures,
+would increase linearly with the number of genomes after a few hundred genomes are encoded.
+
+Minipan encodes the initial grammar with three large integer arrays per level.
 Learning from the CRAM format~\citep{Bonfield:2022aa} and AGC~\citep{Deorowicz:2023ab},
 we grouped each batch of 16,384 rules into a block and compressed the block with zstd.
 This reduced the size of the grammar to 7.3 GB, a compression ratio of 237 folds, while still allowing fast retrieval of short substrings.
@@ -349,14 +426,69 @@ probably because that benchmark included fragmented short-read contigs that AGC 
 For near complete human assemblies, AGC is the most space-efficient algorithm.
 
 We then evaluated the chaining accuracy of minipan.
-As a sanity check, we simulated 10,000 15 kb error-free reads from contig HG002\#1\#chr11
+As a sanity check, we simulated 10,000 15 kb error-free reads from contig {\tt HG002\#1\#chr11}
 and mapped the reads back 579 genomes including this contig.
+We asked minipan to output top 600 hits with option ``{\tt -N200,600}''.
 24 reads miss the simulated positions.
 They are concentrated in centromeric repeats.
 Of the remaining 9,976 reads mapped to the correct positions, 9,880 are among the best hits.
-This experiment suggests minipan rarely miss the correct location given ideal input.
+
+We next simulated HiFi reads from the same contig using Badread~\citep{Wick2019}
+with option ``{\tt -{}-error model pacbio2021 -{}-qscore model pacbio2021 -{}-length 15000,3000 -{}-identity 27,3
+-{}-junk\_reads 0 -{}-random\_reads 0 -{}-chimeras 0}''.
+We mapped these 8,940 reads, about 1-fold coverage of chr11, to the pangenome again with option ``{\tt -N200,600}''
+8,929 are mapped to a position overlapping with the simulated grouth truth.
+However, only 66.0\% of reads are mapped to {\tt HG002\#1\#chr11} with top chaining scores.
+We inspected a few reads and found most are indeed mapped to other contigs better due to simulated sequencing errors.
+For a more systematic investigation, we sampled 300 reads without {\tt HG002\#1\#chr11} among the top hits
+and mapped them to the pangenome with relaxed but slower setting ``{\tt -N5000,600 -D10k -d5k -p.01}''.
+This only improved the chaining of 20 reads.
+The experiment suggested that minipan may miss the true haplotype due to heuristics
+but such errors do not happen frequently.
+
+\begin{figure}[tb]
+\includegraphics[width=\textwidth]{HG002-r6-10k.pdf}
+\caption{Haplotype recovery.
+10,000 real HiFi reads are mapped to 579 human genomes with minipan.
+Blue lines show the fraction of reads for which HG002 contigs are among the best scoring matches.
+Orange lines show the fraction of reads that are mapped to HG002 contigs within 1\% from the overall top chaining scores including all contigs.
+(a) Recovery as a function of read length.
+(b) Recovery as a function of read quality value (QV).}\label{fig:recovery}
+\end{figure}
+
+To evaluate minipan on real data, we randomly sampled 10,000 HiFi reads from a HG002 run
+and mapped them to the pangenome.
+Fig.~\ref{fig:recovery} indicates that the fraction of reads mapped to HG002 with top scores (blue lines)
+increase with read quanlity, in line with the previous hypothesis that sequencing errors may alter the best matching haplotype.
+We also mapped all HiFi reads from this run to the pangenome.
+Minipan achieved a throughput of 62 Gb per hour using 16 CPU threads.
+Minimap2~\citep{Li:2018ab} chaining without base alignment against a single genome is over twice as fast at 150 Gb per hour.
 
 \section{Discussions}
+
+This article explained two algorithms: strand-symmetric locally consistent grammar and grammar chaining.
+Strand-symmetric LCG is an extension to LCG~\citep{DBLP:conf/wea/Diaz-Dominguez25} for double-strand DNA strings.
+It parses DNA strings to the same set of phrases regardless of their strands.
+This helps to reduce the size of the grammar and make phrase matches more apparent.
+The grammar chaining algorithm finds long approximate matches.
+It departs from most existing efforts that focus on relatively short exact matches or approximate matches under small edit distance.
+This algorithm does not have a theoretical guarantee on sensitivity but it has decent practical accuracy on real human data.
+
+The current implementation, minipan, proves the feasibility of the two algorithms at terabase scale.
+However, it is missing several important features.
+For example, the chaining algorithm does not consider recombinations in long reads.
+The outputted chains to many genomes are not immediately useful to most downstream applications.
+The implementation is tuned for human data but may not work well for other types of input.
+We need to address at least some of these limitations to make minipan more useful in practice.
+
+With strand-specific LCG, we could find private alleles in a genome absent from the others.
+This might be useful for calling rare mutations in patients with mendelian diseases.
+Applying the method to high-quality trio assemblies could identify de novo mutations only in the child.
+We could use a similar chaining algorithm to confirm whether discordant short-read pairs are caused by structural variants missing from a linear reference genome.
+Minipan can construct a grammar for human HiFi reads at 39-fold coverage in 16 minutes.
+Perhaps applying grammar chaining to a large read set could lead to a faster algorithm than chaining one read at a time.
+There may also be a fast algorithm to find all-vs-all read overlaps by traversing the resultant grammar.
+Strand-specific LCG has potentials for a variety of sequence-analysis applications.
 
 \bibliographystyle{apalike}
 {\small\bibliography{minipan}}
