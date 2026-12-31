@@ -6,23 +6,92 @@
 \usepackage[noEnd=true,commentColor=darkgray]{algpseudocodex}
 \usepackage[margin=1in]{geometry}
 \captionsetup[algorithm]{font=small}
+\usepackage[utf8]{inputenc}
+\usepackage[english]{babel}
+\usepackage{authblk}
+\usepackage{lmodern}
+\RequirePackage[colorlinks,linkcolor=blue,urlcolor=blue,citecolor=blue,anchorcolor=blue]{hyperref}
+\usepackage{natbib}
 \makeatletter
 \algrenewcommand\ALG@beginalgorithmic{\footnotesize}
 \makeatother
 
+\title{Pangenome compression and approximate long string matching with strand-symmetric grammar}
+\author[1,2]{Heng Li}
+\affil[1]{\small Department of Data Science, Dana-Farber Cancer Institute, Boston, MA, USA}
+\affil[2]{\small Department of Biomedical Informatics, Harvard Medical School, Boston, MA, USA}
+\date{}
+
 \begin{document}
 
-\section{Grammar construction for ordinary strings}
+\maketitle
 
-This note assumes integer alphabets:
+\begin{abstract}
+Locally consistent grammar (LCG) encodes highly redundant text in a small space.
+It works but is not ideal for genome sequences
+because identical DNA strings on opposite strands are parsed into different phrases,
+which would increase the size of the grammar and complicate DNA string matching.
+Here, we introduce strand-symmetric LCG that always parses the same DNA string to the same phrases regardless of its strand.
+We further propose an approximate string matching algorithm by iteratively chaining phrases between two grammars.
+Combined with strand symmetry, this algorithm enables efficient long-read mapping, without base alignment, against a pangenome.
+Implementing the method, minipan compresses 579 human genomes to 7.3 GB in 2.5 hours and maps high-fidelity long reads at 62 gigabases per hour over 16 CPU threads.
+It provides a fast alternative data structure for encoding and utilizing pangenome data.
+\end{abstract}
+
+\section{Introduction}
+
+With recent advances in long-read sequencing technologies and assembly algorithms,
+it is now feasible to assemble near complete genomes at scale.
+The Human Pangenome Reference Consortium (HPRC) and the Human Genome Structural Variation Consortium (HGSVC)
+have produced hundreds of high-quality human genomes~\citep{Liao:2023aa,Logsdon:2025ab} with hundreds more planned in the near future.
+How to efficiently store, and more importantly, query such large datasets has been an active research area in recent years.
+
+Pangenome graph is a popular data struture for representing pangenome data.
+There are many types of pangenome graphs.
+Of the few scalable to hundreds of human assemblies,
+minigraph-cactus~\citep{Hickey:2024aa} produces a reference-guided graph and enables fast read alignment and query based on the reference coordinate.
+However, it misses long segmental duplications and centromeric satellite repeats,
+regions where near complete assemblies supposedly have advantages over traditional approaches.
+PGGB~\citep{Garrison:2024ab} produces lossless pangenome graphs but it is inefficient and complicates string matching.
+
+Compressed full-text indexes, such as r-index~\citep{DBLP:conf/soda/GagieNP18} and move structure~\citep{DBLP:conf/icalp/NishimotoT21}, form another class of pangenome data structures.
+They are lossless in nature and support fast exact string matching.
+However, they usually require the construction of Burrows-Wheeler Transform (BWT)
+which takes $>$100 CPU days and $\sim$350 GB memory for 579 human genomes with Lyndon grammar~\citep{DBLP:conf/cpm/IguchiYS25}, the fastest BWT construction algorithm to date.
+Approximate string matching is also inefficient and not well explored.
+Implementing graph BWT (GBWT;~\citealp*{Siren:2020aa}), syng~\citep{Durbin:2026aa} can be considered both graph- and BWT-based.
+It is fast and promising but it is limited in functionality at present.
+
+The next class of data structures, including AGC and LCG, only compresses pangenome data without supporting string matching.
+AGC~\citep{Deorowicz:2023ab} uses sparse unique 31-mers to segment each genome and stores their differences.
+It is the most space efficient method.
+LCG~\citep{DBLP:conf/wea/Diaz-Dominguez25}, which our algorithm is based on, stores genomes in a locally consistent grammar,
+a special case of straight-line program (SLP).
+Both AGC and LCG can extract a substring without decompressing the entire string.
+
+It is possible for string matching in compressed grammar space~\citep{DBLP:journals/talg/ChristiansenEKN21,DBLP:conf/spire/Diaz-DominguezN21}.
+However, development focuses on exact string matching
+which is limited in biological applications and can already be achieved with BWT-based data structures.
+The double-strandness of DNA strings further brings a new problem:
+identical DNA strings on opposite strands would lead to distinct rules.
+This inflates grammars and complicates string matching.
+
+In this article, we propose a new strand-symmetric scheme to parse DNA strings
+and a new algorithm that compares two strand-symmetric grammars to find long approximate matches.
+We implemented the method in minipan and tested on 579 high-quality human genomes.
+
+\section{Preliminaries}
+
+This article assumes integer alphabets:
 an alphabet $\Sigma$ of size $m$ consists of integers in range $[0,m)$.
 For a string $T$, $|T|$ is its length,
 $T[i]$, $0\le i<|T|$, is the symbol at offset $i$ (i.e., after $i$ symbols in $T$),
 and $T[i,j)$, $0\le i<j\le|T|$, is a substring between offset $i$ and $j$.
+We encourage readers to think an offset as a \emph{gap} between two adjacent symbols, not at a symbol.
 Operator ``$\circ$'' concatenates two strings or symbols and may be omitted if concatenation is apparent in the context.
 
-The core idea behind grammar construction is to break a string into phrases in a locally consistent manner,
-renumber phrases with a new alphabet, generate a shorter string with the new alphabet
+The core idea behind LCG construction~\citep{DBLP:conf/wea/Diaz-Dominguez25} is to break a string into phrases in a locally consistent manner,
+renumber phrases with a new alphabet, generate a shorter string with the new alphabet at the next level
 and then iterate until there is only one symbol left in the string.
 Because we will generate new alphabets
 but we do not want string comparison to depend on the way symbols are numbered in the new alphabets,
@@ -36,14 +105,38 @@ which is an integer array in $\mathbb{N}_0^{|X|}$.
 
 Given a string $T$, we break it at every offset $i$ that satisfies $f(T[i-1])>f(T[i])<f(T[i+1])$, i.e., $i$ is a local minimum.
 Such $i$ is called a \emph{break} and a substring between two adjacent breaks is a \emph{phrase}.
-The fingerprint of a phrase $X$, which will become a symbol in the new alphabet,
-is computed by $h(f(X))$ where $h:\mathbb{N}_0^*\to\mathbb{N}_0$ is a hash function.
+The fingerprint of a phrase $X$, which will become a symbol in the new alphabet at the next level,
+is computed by $h_1(f(X))$ where $h_1:\mathbb{N}_0^*\to\mathbb{N}_0$ is a hash function.
 Algorithm~\ref{algo:ordinary} gives the procedure for constructing the grammar.
-It uses a global hash map $\mathcal{H}$ to name new nonterminals.
+It uses a global hash map $\mathcal{H}:\mathbb{N}_0^*\to\mathbb{N}_0$ to store distinct phrases.
+On retrun, $|\mathcal{H}|$ is the number of nonterminals and each nonterminal is named from $m_0$ to $|\mathcal{H}|+m_0-1$.
+In practical implementation, we use one separate hash map at each level such that phrase numbers are contiguous within each level.
+This simplifies internal data representation in minipan.
+
+Fig.~\ref{fig:ordinary} shows an example LCG constructed from two strings.
+For comparison with Fig.~\ref{fig:parse-nt} below,
+we break strings with hashes assigned to offsets, not to symbols, but the idea is similar.
+
+\begin{figure}[p]
+\centering
+\includegraphics[width=.8\textwidth]{toy-example.pdf}
+\caption{Example of locally consistent grammar.
+$h(Y_1,\ldots,Y_n)=\left[\sum_i if(Y_i)\right]\bmod 29$ is used for hashing a string.
+(a) String parsing.
+Each symbol is assigned a fingerprint $f(\cdot)$.
+A fingerprint $f(\cdot)$ is assigned to each symbol.
+It is shown as a grey number in the bottom right corner at level 1 or above;
+at the bottom level, $f(a)=1$, $f(c)=2$, $f(g)=3$ and $f(t)=4$.
+At each level, the gap hash $g_i$ at offset $i$ is computed by $g_i=h(Y_{i-1},Y_i)$ and is shown above each string.
+A phrase boundary, indicated by a red vertical line, is placed at offset $i$ that satisfies $g_{i-1}>g_i<g_{i+1}$.
+Each distinct phrase becomes a nonterminal and its fingerprint is computed from the fingerprints of its symbols with $h$.
+The nonterminals form the string of the next level. A string of length $\le4$ is assigned to a single phrase.
+(b) Constructed grammar.}\label{fig:ordinary}
+\end{figure}
 
 \begin{center}\begin{minipage}{0.5\textwidth}
 \begin{algorithm}[H]
-	\caption{Grammar construction for ordinary text}\label{algo:ordinary}
+	\caption{LCG construction for ordinary text}\label{algo:ordinary}
 	\begin{algorithmic}[1]
 		\Function{NamePhrase}{$\mathcal{H},f,X,m_0$}
 			\If{$X\not\in\mathcal{H}$}
@@ -64,7 +157,7 @@ It uses a global hash map $\mathcal{H}$ to name new nonterminals.
 			\EndFor
 			\State\Return{$T'\circ\Call{NamePhrase}{\mathcal{H},f,T[i,|T|),m_0}$}
 		\EndFunction
-		\Function{BuildGrammar}{$m_0,\mathcal{T}$}
+		\Function{BuildGrammar}{$m_0,\mathcal{T}$}\Comment{$m_0$: alphabet size}
 			\For{$a\gets0$ {\bf to} $m_0-1$}
 				\State $f_0[a]\gets h(a)$
 			\EndFor
@@ -86,12 +179,9 @@ It uses a global hash map $\mathcal{H}$ to name new nonterminals.
 \end{algorithm}
 \end{minipage}\end{center}
 
-\begin{figure}[htb]
-\centering
-\includegraphics[width=.8\textwidth]{toy-example.pdf}
-\end{figure}
+\section{Methods}
 
-\section{Grammar construction for nucleotide strings}
+\subsection{Grammar construction for nucleotide strings}
 
 Let $\Sigma_D=\{0,1,2,3,4\}$ be the DNA alphabet with 0--4 corresponding to ${\rm A}/{\rm T}/{\rm C}/{\rm G}/{\rm N}$, respectively.
 For $a\in\Sigma_D$, $\neg a$ or $\overline{a}$ is its \emph{Watson-Crick complement},
@@ -99,39 +189,53 @@ mapping ${\rm A}/{\rm C}/{\rm G}/{\rm T}/{\rm N}$ to ${\rm T}/{\rm G}/{\rm C}/{\
 Similarly, for $X\in\Sigma_D^*$, $\neg X$ or $\overline{X}$ is its \emph{reverse complement}.
 $X$ is a \emph{palindrome} if $X=\neg X$.
 
-At higher levels, we will construct the alphabet $\Sigma$ and the companion fingerprints $f:\Sigma\to\mathbb{N}_0$ at the same time.
-With 2-tuple $(\Sigma,f)$, $a\in\Sigma$ is a palindrome if and only if $f(a)=f(a\oplus1)$ where ``$\oplus$'' is the XOR operator;
-if $a$ is not a palindrome, $a\oplus1$ is its complement and must be present in $\Sigma$.
-We have
-\[
-\neg a=\left\{\begin{array}{ll}
-a\oplus1 & \mbox{if $f(a)\not=f(a\oplus1)$}\\
-a & \mbox{otherwise}
-\end{array}\right.
-\]
-To make the DNA alphabet $\Sigma_D$ compatible with this definition,
-we let $\Sigma'_D=\Sigma_D\cup\{5\}$ and require $f(0)\not=f(1)$, $f(2)\not=f(3)$ and $f(4)=f(5)$.
-
 For a string $T$, we would like to break it into phrases regardless of its strand.
-We introduce gap hash
+Given an arbitrary hash function $h_2:\mathbb{N}^*_0\to\mathbb{N}_0$, which may or may not be the same as $h_1$,
+introduce $g(X)=h_2(\min\{f(X),f(\neg X)\})$.
+Obviously, $g(X)$ is strand-symmetric as $g(X)=g(\neg X)$.
+Let $g_i=g(T[i-1]T[i])$ which assigns a hash at each offset $i$.
+We break $T$ at offset $i$ satisfying $g_{i-1}>g_i<g_{i+1}$.
+Due to the strand symmetry of $g(\cdot)$,
+if $T$ is parsed to a list of phrases $(X_0,X_1,\ldots,X_{n-1})$,
+$\neg T$ will be parsed to $(\neg X_{n-1},\ldots,\neg X_1,\neg X_0)$ (Fig.~\ref{fig:parse-nt}).
+
+The \emph{canonical string} of string $X$ under fingerprint function $f$ is
 \[
-g(a,b)=\left\{\begin{array}{ll}
-h'(f(a),f(b)) & \mbox{if $(f(a),f(b))\le(f(\neg b),f(\neg a))$} \\
-h'(f(\neg b),f(\neg a)) & \mbox{otherwise}
+\rho(X)=\left\{\begin{array}{ll}
+\neg X & \mbox{if $f(\neg X)<f(X)$}\\
+X & \mbox{otherwise}\\
 \end{array}\right.
 \]
-where $h'$ is another hash function which may or may not be the same as $h$.
-$g(T[i-1],T[i])$ assigns a hash value at each offset $i$.
-Because $g(T[i-1],T[i])=g(\neg T[i],\neg T[i-1])$ by definition,
-the gap hash values of $\neg T$ are the reverse of the hash values of $T$.
-If we break $T$ at offset $i$ satisfying $g(T[i-2],T[i-1])>g(T[i-1],T[i])<g(T[i],T[i+1])$,
-the resulting phrases will be the reverse complements of the phrases we obtain from $\neg T$.
+Each distinct canonical phrase corresponds to a nonterminal in the strand-symmetric grammar.
+Suppose hash map $\mathcal{H}$ assigns each canonical phrase a unique integer ID.
+If $T$ is parsed to $(X_0,\ldots,X_{n-1})$,
+it can be represented as an integer array $(2\mathcal{H}(\rho(X_0))+s_0,\ldots,2\mathcal{H}(\rho(X_{n-1}))+s_{n-1})$,
+where $s_i=0$ if $X_i=\rho(X_i)$ or 1 otherwise.
+
 Algorithm~\ref{algo:parse-nt} describes the parsing of nucleotide strings.
 It uses the same {\sc BuildGrammar}() function in Algorithm~\ref{algo:ordinary}.
-Importantly, we need to make sure $f'[2k]\not=f'[2k+1]$ unless phrase $X$ is a palindrome (Line 17).
-Also on Line 10, when $f(Y)=f(\neg Y)$ but $Y\not=\neg Y$,
-both $Y$ and $\neg Y$ will be stored in $\mathcal{H}$.
-This does not affect the correctness of the algorithm.
+In the pseudocode, we require $f[2k]=f[2k+1]$ if and only if canonical phrase $k$ is a palindrome.
+This condition is critical for strand symmetric hashing at Line 2 and reverse complement at Line 6.
+Notably, in the presence of hash collisions,
+it is possible that $f(\neg X)=f(X)$ but $X\not=\neg X$.
+In this case, $\rho(X)\not=\rho(\neg X)$ and we will insert both $X$ and $\neg X$ to $\mathcal{H}$ even though $X$ is not a palindrome.
+This will not affect the correctness of the grammar.
+
+\begin{figure}[p]
+\centering
+\includegraphics[width=.855\textwidth]{toy-strand.pdf}
+\caption{Example of strand-symmetric LCG.
+Hash function $h$ is defined as before.
+(a) Parsing two nucleotide strings. $T_2$ is the reverse complement of $T_1$ with one base inserted.
+It is shown from 3'-end to 5'-end.
+At the bottom level fingerprint $f(a)=2$, $f(c)=3$, $f(g)=26$ and $f(t)=27$.
+The gap hash $g_i$ at offset $i$ is computed by $g_i=h(\min\{(Y_{i-1},Y_i),(\neg Y_i,\neg Y_{i-1})\})$ where $\neg Y_i$ is the complement of $Y_i$.
+Phrases are generated by cutting at $i$ that satisfies $g_{i-1}>g_i<g_{i+1}$.
+Each distinct canonical phrase becomes a nonterminal.
+The nonterminals together with their strands form the string of the next level.
+To compute the fingerprint of a phrase $X$: $f(X)=h(X)$ and $f(\overline{X})=29-h(X)$.
+(b) Grammar that generates the two strings.}\label{fig:parse-nt}
+\end{figure}
 
 \begin{center}\begin{minipage}{0.6\textwidth}
 \begin{algorithm}[H]
@@ -154,7 +258,7 @@ This does not affect the correctness of the algorithm.
 				\State $u\gets|\mathcal{H}|+m_0$\Comment{Name a new canonical nonterminal}
 				\State $\mathcal{H}(X)\gets u$
 				\State $f[2u]\gets h(f(X))$
-				\State $f[2u+1]\gets h(f(\Call{RC}{X,f}))$
+				\State $f[2u+1]\gets h(f(\Call{RC}{X,f}))$\Comment{$=h(f(X))$ for a palindrome}
 				\If{$X\not=\Call{RC}{X,f}$ {\bf and} $f[2u]=f[2u+1]$}
 					\State $f[2u+1]\gets f[2u]+1$\Comment{Force different fingerprints}
 				\EndIf
@@ -177,12 +281,7 @@ This does not affect the correctness of the algorithm.
 \end{algorithm}
 \end{minipage}\end{center}
 
-\begin{figure}[htb]
-\centering
-\includegraphics[width=.855\textwidth]{toy-strand.pdf}
-\end{figure}
-
-\section{A nucleotide grammar as a directed acyclic graph}
+\subsection{A nucleotide grammar as a directed acyclic graph}
 
 In Algorithm~\ref{algo:parse-nt}, the global hash map $\mathcal{H}$ stores canonical phrases and names canonical nonterminals only.
 Let $V$ be the set of cananical nonterminals.
@@ -212,7 +311,7 @@ we use $N^+(v)=\{u:v\to u\}$ for the out-neighborhood of $v$
 and $\deg^+(v)=|N^+(v)|$ for the out-degree;
 similarly, $\deg^-(v)$ is the in-degree of $v$.
 
-\section{Seeding and chaining on grammar-derived graphs}
+\subsection{Seeding and chaining on grammar-derived graphs}
 
 The $l$-\emph{frontier} of $G$ is a set $F_l\subset V$:
 $v\in F_l$ if and only if $|\sigma(v)|\ge l$ and $\exists u\in N^+(v)$ such that $|\sigma(u)|<l$.
@@ -230,5 +329,8 @@ or $(u,\phi(u,v)-y,\phi(u,v)-x,v',x',y',s\delta(u,v))$ otherwise.
 When there are multiple colinear hits between $v$ and $v'$ on the same strand, we can chain them into a new hit.
 We can find hits between strings in $G$ and $G'$ by repeating these steps
 until $v$ corresponds to a string in $G$ and $v'$ to a string in $G'$.
+
+\bibliographystyle{apalike}
+{\small\bibliography{minipan}}
 
 \end{document}

@@ -5,7 +5,7 @@
 git clone https://github.com/lh3/minipan.git
 cd minipan
 curl -L https://github.com/meta/zstd/releases/download/v1.6.0/zstd-1.6.0.tar.gz|tar zxf -
-(cd zstd-1.6.0 && make)             # compile zstd
+make -C zstd-1.6.0/lib libzstd.a    # compile zstd
 make zstd=zstd-1.6.0                # compile minipan
 
 # Download the human579 index (7.3GB)

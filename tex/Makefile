@@ -12,8 +12,8 @@ toy-example.pdf:toy-example.tex
 toy-strand.pdf:toy-strand.tex
 	pdflatex $<
 
-notes.pdf:notes.tex toy-example.pdf toy-strand.pdf
-	pdflatex $<; pdflatex $<
+notes.pdf:notes.tex minipan.bib toy-example.pdf toy-strand.pdf
+	pdflatex $< && bibtex $(basename $<) && pdflatex $< && pdflatex $<
 
 clean:
 	rm -f notes.pdf toy-example.pdf toy-strand.pdf toy-example.tex toy-strand.tex *.aux *.log
