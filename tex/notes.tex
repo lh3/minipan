@@ -28,12 +28,12 @@
 
 \begin{abstract}
 Locally consistent grammar (LCG) encodes highly redundant text in a small space.
-It works but is not ideal for genome sequences
+It is not ideal for genome sequences
 because identical DNA strings on opposite strands are parsed into different phrases,
 which would increase the size of the grammar and complicate DNA string matching.
 Here, we introduce strand-symmetric LCG that always parses the same DNA string to the same phrases regardless of its strand.
 We further propose an approximate string matching algorithm by iteratively chaining phrases between two grammars.
-Combined with strand symmetry, this algorithm enables efficient long-read mapping, without base alignment, against a pangenome.
+Combined with strand symmetry, this algorithm enables efficient long-read mapping against a pangenome, though without base alignment.
 Implementing the method, minipan compresses 579 human genomes to 7.3 GB in 2.5 hours and maps high-fidelity long reads at 62 gigabases per hour over 16 CPU threads.
 It provides a fast alternative data structure for encoding and utilizing pangenome data.
 \end{abstract}
@@ -328,6 +328,35 @@ or $(u,\phi(u,v)-y,\phi(u,v)-x,v',x',y',s\oplus\delta(u,v))$ otherwise.
 When there are multiple colinear hits between $v$ and $v'$ on the same strand, we can chain them into a new hit.
 We can find hits between strings in $G$ and $G'$ by repeating these steps
 until $v$ corresponds to a string in $G$ and $v'$ to a string in $G'$.
+
+\section{Results}
+
+We implement strand-symmetric LCG and the grammar chaining algorithms in minipan (\url{https://github.com/lh3/minipan}).
+As we noticed that decompressing gzipped genomes with the system zlib is slower than grammar compression,
+we vibe-coded a faster gzip decompression library.
+We applied minipan to 579 high-quality genomes collected by us (\url{https://github.com/lh3/OpenHGL}).
+It took 2.3 hours over 16 CPU threads to compress 1.74 Tb of data to a 16.9 GB grammar containing $\sim$906 million rules.
+The peak memory is 54 GB.
+The grammar consists of three large integer arrays at each level.
+Learning from the CRAM format~\citep{Bonfield:2022aa} and AGC~\citep{Deorowicz:2023ab},
+we grouped each batch of 16,384 rules into a block and compressed the block with zstd.
+This reduced the size of the grammar to 7.3 GB, a compression ratio of 237 folds, while still allowing fast retrieval of short substrings.
+In comparison, LCG achieved a compression ratio of 124 folds with the support of random access to substrings.
+Its performance and peak memory are comparable to those of minipan.
+AGC version 3 compressed the same dataset down to 3.7 GB, or a ratio of 474 folds.
+It is worth noting that the LCG benchmark suggests AGC could only achieve a ratio of 145 folds
+probably because that benchmark included fragmented short-read contigs that AGC would not work well with.
+For near complete human assemblies, AGC is the most space-efficient algorithm.
+
+We then evaluated the chaining accuracy of minipan.
+As a sanity check, we simulated 10,000 15 kb error-free reads from contig HG002\#1\#chr11
+and mapped the reads back 579 genomes including this contig.
+24 reads miss the simulated positions.
+They are concentrated in centromeric repeats.
+Of the remaining 9,976 reads mapped to the correct positions, 9,880 are among the best hits.
+This experiment suggests minipan rarely miss the correct location given ideal input.
+
+\section{Discussions}
 
 \bibliographystyle{apalike}
 {\small\bibliography{minipan}}
