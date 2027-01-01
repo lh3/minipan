@@ -50,16 +50,17 @@ How to efficiently store, and more importantly, query such large datasets has be
 Pangenome graph is a popular data struture for representing pangenome data.
 There are many types of pangenome graphs.
 Of the few scalable to hundreds of human assemblies,
-minigraph-cactus~\citep{Hickey:2024aa} produces a reference-guided graph and enables fast read alignment and query based on the reference coordinate.
+minigraph-cactus~\citep{Hickey:2024aa} produces a reference-guided graph and enables fast read alignment~\citep{Siren:2021aa} and query based on the reference coordinate.
 However, it misses long segmental duplications and centromeric satellite repeats,
 regions where near complete assemblies supposedly have advantages over traditional approaches.
-PGGB~\citep{Garrison:2024ab} produces lossless pangenome graphs but it is inefficient and complicates string matching.
+PGGB~\citep{Garrison:2024ab} produces lossless pangenome graphs but it is inefficient on graph construction and does not support fast read mapping.
 
 Compressed full-text indexes, such as r-index~\citep{DBLP:conf/soda/GagieNP18} and move structure~\citep{DBLP:conf/icalp/NishimotoT21}, form another class of pangenome data structures.
 They are lossless in nature and support fast exact string matching.
-However, they usually require the construction of Burrows-Wheeler Transform (BWT)
-which takes $>$100 CPU days and $\sim$350 GB memory for 579 human genomes with Lyndon grammar~\citep{DBLP:conf/cpm/IguchiYS25}, the fastest BWT construction algorithm to date.
-Approximate string matching is also inefficient and not well explored.
+However, they usually require the construction of Burrows-Wheeler Transform (BWT),
+which can be computationally intensive:
+building the BWT for 579 human genomes takes $>$25 hours over 128 CPUs and $\sim$350 GB memory with Lyndon grammar~\citep{DBLP:conf/cpm/IguchiYS25}, the fastest BWT construction algorithm to date.
+Approximate string matching with full-text indexes is also inefficient and not well explored.
 Implementing graph BWT (GBWT;~\citealp*{Siren:2020aa}), syng~\citep{Durbin:2026aa} can be considered both graph- and BWT-based.
 It is fast and promising but it is limited in functionality at present.
 
@@ -70,7 +71,7 @@ LCG~\citep{DBLP:conf/wea/Diaz-Dominguez25}, which our algorithm is based on, sto
 a special case of straight-line program (SLP).
 Both AGC and LCG can extract a substring without decompressing the entire string.
 
-It is possible for string matching in compressed grammar space~\citep{DBLP:journals/talg/ChristiansenEKN21,DBLP:conf/spire/Diaz-DominguezN21}.
+It is possible to find string matches in compressed grammar space~\citep{DBLP:journals/talg/ChristiansenEKN21,DBLP:conf/spire/Diaz-DominguezN21}.
 However, past development has focused on exact string matching
 which is limited in biological applications and can already be achieved with BWT-based data structures.
 The double-strandness of DNA strings further brings a new problem:
@@ -215,7 +216,7 @@ where $s_i=0$ if $X_i=\rho(X_i)$ or 1 otherwise.
 Algorithm~\ref{algo:parse-nt} describes the parsing of nucleotide strings.
 It uses a similar {\sc BuildGrammar}() function in Algorithm~\ref{algo:ordinary}.
 In the pseudocode, we require $f[2k]=f[2k+1]$ if and only if canonical phrase $k$ is a palindrome.
-This condition is critical for strand symmetric hashing at Line 2 and reverse complement at Line 6.
+This condition is critical for strand symmetric hashing at Line 2 and for reverse complement at Line 6.
 Notably, in the presence of rare hash collisions,
 it is possible that $f(\neg X)=f(X)$ but $X\not=\neg X$.
 In this case, $\rho(X)\not=\rho(\neg X)$ and we will insert both $X$ and $\neg X$ to $\mathcal{H}$.
@@ -300,26 +301,24 @@ where $u_i\in V$ and $s_i\in\{0,1\}$ is the strand of $u_i$, with 0 for the forw
 Introduce $\delta(v,u_i)=s_i$ as the strand of $u_i$ relative to $v$ in this rule,
 and $\phi(v,u_i)=\sum_{j=0}^i|\sigma(u_j)|+(\delta(v,u_i)-1)\cdot|\sigma(u_i)|$
 as the offset of the 5'-end of $u_i$,
-i.e., $\phi(u_i)$ is the left-end offset if $u_i$ is on the forward strand of $v$; otherwise $\phi(u_i)$ is the right-end offset.
+i.e., $\phi(u_i)$ is the left-end offset if $u_i$ is on the forward strand of $v$, or the right-end otherwise.
 
 We can derive a DAG $G=(V,E)$ from $\mathcal{G}$:
 for each rule $v\to (u_0,s_0)(u_1,s_1)\cdots (u_{n-1},s_{n-1})$, we add each directed edge $v\to u_i$ to $E$.
-Once we know $\delta$ and $\phi$ for all edges, we can reconstruct grammar $\mathcal{G}$ from graph $G$.
+$G$ is a multigraph because the same $u$ may occur multiple times on the right-hand side (see rule $R\to \overline{F}GF$ in Fig.~\ref{fig:parse-nt}b).
+We can distinguish these edges by associating attribute $\delta$ and $\phi$ with edges.
+We use $N^+(v)=\{u:v\to u\}$ for the out-neighbourhood of $v$,
+and use $E^-(v)=\{(u,\phi(u,v),\delta(u,v)):u\to v\}$ for the in-neighboourhood with associated attributes.
+
 We can further extend the definition of $\delta$ and $\phi$ to a path.
 On a path $v\to u\to w$, $\delta(v\to u\to w)=\delta(v,u)\oplus\delta(u,w)$ and $\phi(v\to u\to w)=\phi(v,u)+(1-2\delta(v,u))\cdot\phi(u,w)$.
 We can thus find the position of $w$ in all its ancestors.
-Following common notations in graph theory,
-we use $N^+(v)=\{u:v\to u\}$ and $N^-(v)=\{u:u\to v\}$ for the out- and in-neighborhoods of $v$, respectively,
-and let $\ell(G)=\max_{v\in V}\ell(v)$ denote the maximum level of $G$.
 
 \subsection{Seeding and chaining on grammar-derived graphs}
 
 The $L$-\emph{frontier} of $G$ is a set $\mathcal{F}_L(G)\subset V$:
 $v\in \mathcal{F}_L(G)$ if and only if $|\sigma(v)|\ge L$ and either $\ell(v)=1$ or $\exists u\in N^+(v)$ such that $|\sigma(u)|<L$.
 Any string of length $\ge L$ derived from a nonterminal in grammar $\mathcal{G}$ can be composed of phrases in $\mathcal{F}_L(G)$ and their reverse complements.
-Also, $\mathcal{S}(G)$ is the set of root vertices corresponding to the input strings,
-which can be obtained from the $S$ array constructed by Algorithm~\ref{algo:ordinary} at Line 24
-(adding a dedicated root vertex with $N^-(v)=\emptyset$ if a starting nonterminal also appears inside another string).
 
 Given two DAGs $G=(V,E)$ and $G'=(V',E')$, a \emph{hit} between them is a 7-tuple $(v,x,y,v',x',y',s)$
 where $v\in V$, $v'\in V'$, $s\in\{0,1\}$, $0\le x<y\le|\sigma(v)|$ and $0\le x'<y'\le|\sigma(v')|$.
@@ -330,21 +329,25 @@ and
 B_l|_{\tilde{v},\tilde{v}',\tilde{s}}=\{(v,x,y,v',x',y',s)\in B_l:v=\tilde{v},v'=\tilde{v}',s=\tilde{s}\}
 \]
 is a subset of $B_l$ constrained on a specified vertex pair with orientation.
+Also, $\ell(G)=\max_{v\in V}\ell(v)$ is the maximum level of $G$,
+and $\mathcal{S}(G)$ is the set of root vertices corresponding to the input strings,
+which can be obtained from the $S$ array constructed by Algorithm~\ref{algo:ordinary} at Line 24.
 
-In Algorithm~\ref{algo:chain}, we first find exact seed matches
+Algorithm~\ref{algo:chain} chains two LCGs with seed length at least $L$.
+Here, we first find exact seed matches
 by intersecting the $L$-frontier of both $G$ and $G'$ (Line 2--4).
 At each combined level $l$, we chain hits in $B_l|_{v,v',s}$ with a standard two-string chaining algorithm {\sc Chain}()
 which finds chains of colinear hits and returns the chains as a new set of hits.
 This function is not described in Algorithm~\ref{algo:chain}.
-We then lift each chain to parent vertices.
+We then lift each chain to parent vertices (Line 14--27).
 Later on these parent vertices, there may be colinear hits from different paths in $G$ and $G'$.
 We chain such colinear hits into new hits and repeat this process while collecting chains between input strings (Line 12--13).
 
-For the grammar of a real human pangenome, a hit to an ALU repeat may be lifted to millions of phrases at high level.
-To reduce the search space in such a case, we prune weak chains at query vertices $v'$ in $G'$ (Line 10).
+For the grammar of a real human pangenome, a hit to an Alu repeat may be lifted to millions of phrases at high level.
+To reduce the search space in this case, we prune weak chains at query vertices $v'$ in $G'$ (Line 10).
 This is a critical heuristic to maintain reasonable practical performance.
 In theory, we can apply Algorithm~\ref{algo:chain} to the grammar of a pangenome and the grammar of high-coverage HiFi reads.
-In implementation, we only optimized it for chaining individual long read or a small number of long reads.
+In implementation, though, we only optimized it for chaining individual long read or a small number of long reads.
 
 \begin{center}\begin{minipage}{0.65\textwidth}
 \begin{algorithm}[H]
@@ -366,8 +369,8 @@ In implementation, we only optimized it for chaining individual long read or a s
 					\If{$v\in\mathcal{S}(G)$ {\bf and} $v'\in\mathcal{S}(G')$}
 						\State $C\gets C\cup \{(v,x,y,v',x',y',s)\}$
 					\EndIf
-					\If{$N_G^-(v)\not=\emptyset$ {\bf and} ($N_{G'}^-(v')=\emptyset$ {\bf or} $\ell(v)\le \ell(v')$)}
-						\ForAll{$u\in N_G^-(v)$}\Comment{Traverse all parents of $v$ in $G$}
+					\If{$E_G^-(v)\not=\emptyset$ {\bf and} ($E_{G'}^-(v')=\emptyset$ {\bf or} $\ell(v)\le \ell(v')$)}
+						\ForAll{$(u,\phi,\delta)\in E_G^-(v)$}\Comment{Traverse all parents of $v$}
 							\State $k\gets\ell(u)+\ell(v')$
 							\If{$\delta(u,v)=0$}
 								\State $B_k\gets B_k\cup\{(u,x+\phi(u,v),y+\phi(u,v),v',x',y',s)\}$
@@ -375,8 +378,8 @@ In implementation, we only optimized it for chaining individual long read or a s
 								\State $B_k\gets B_k\cup\{(u,\phi(u,v)-y,\phi(u,v)-x,v',x',y',s\oplus1)\}$
 							\EndIf
 						\EndFor
-					\ElsIf{$N_{G'}^-(v')\not=\emptyset$}
-						\ForAll{$u'\in N_{G'}^-(v')$}\Comment{Traverse all parents of $v'$ in $G'$}
+					\ElsIf{$E_{G'}^-(v')\not=\emptyset$}
+						\ForAll{$(u',\phi,\delta)\in E_{G'}^-(v')$}\Comment{Traverse all parents of $v'$}
 							\State $k\gets\ell(v)+\ell(u')$
 							\If{$\delta(u',v')=0$}
 								\State $B_k\gets B_k\cup\{(v,x,y,u',x'+\phi(u',v'),y'+\phi(u',v'),s)\}$
@@ -429,23 +432,23 @@ For near complete human assemblies, AGC is the most space-efficient algorithm.
 We then evaluated the chaining accuracy of minipan.
 As a sanity check, we simulated 10,000 15 kb error-free reads from contig {\tt HG002\#1\#chr11}
 and mapped the reads back 579 genomes including this contig.
-We asked minipan to output top 600 hits with option ``{\tt -N200,600}''.
-24 reads miss the simulated positions.
+We asked minipan to output top 600 hits with option ``{\tt -N200,600}'' where the first ``200'' is the default value for chain pruning (Line 20 in Algorithm~\ref{algo:chain}).
+Under this setting, 24 reads miss the simulated positions.
 They are concentrated in centromeric repeats.
 Of the remaining 9,976 reads mapped to the correct positions, 9,880 are among the best hits.
 
 We next simulated HiFi reads from the same contig using Badread~\citep{Wick2019}
 with option ``{\tt -{}-error model pacbio2021 -{}-qscore model pacbio2021 -{}-length 15000,3000 -{}-identity 27,3
 -{}-junk\_reads 0 -{}-random\_reads 0 -{}-chimeras 0}''.
-We mapped these 8,940 reads, about 1-fold coverage of chr11, to the pangenome again with option ``{\tt -N200,600}''
+We mapped these 8,940 reads, about 1-fold coverage of chr11, to the pangenome again with option ``{\tt -N200,600}''.
 8,929 are mapped to a position overlapping with the simulated grouth truth.
-However, only 66.0\% of reads are mapped to {\tt HG002\#1\#chr11} with top chaining scores.
+However, for only 66.0\% of reads, {\tt HG002\#1\#chr11} is among the best matching contigs.
 We inspected a few reads and found most are indeed mapped to other contigs better due to simulated sequencing errors.
-For a more systematic investigation, we sampled 300 reads without {\tt HG002\#1\#chr11} among the top hits
-and mapped them to the pangenome with relaxed but slower setting ``{\tt -N5000,600 -D10k -d5k -p.01}''.
+For a more systematic investigation, we sampled 300 reads without {\tt HG002\#1\#chr11} being among the best matching contigs,
+and mapped them to the pangenome with a more exhaustive setting ``{\tt -N5000,600 -D10k -d5k -p.01}''.
 This only improved the chaining of 20 reads.
 The experiment suggested that minipan may miss the true haplotype due to heuristics
-but such errors do not happen frequently.
+but such errors do not happen often.
 
 \begin{figure}[tb]
 \includegraphics[width=\textwidth]{HG002-r6-10k.pdf}
@@ -460,36 +463,37 @@ Orange lines show the fraction of reads that are mapped to HG002 contigs within 
 To evaluate minipan on real data, we randomly sampled 10,000 HiFi reads from a HG002 run
 and mapped them to the pangenome.
 Fig.~\ref{fig:recovery} indicates that the fraction of reads mapped to HG002 with top scores (blue lines)
-increase with read quanlity, in line with the previous hypothesis that sequencing errors may alter the best matching haplotype.
+increases with read quanlity, in line with the previous hypothesis that sequencing errors may alter the best matching haplotype.
 We also mapped all HiFi reads from this run to the pangenome.
 Minipan achieved a throughput of 62 Gb per hour using 16 CPU threads.
 Minimap2~\citep{Li:2018ab} chaining without base alignment against a single genome is over twice as fast at 150 Gb per hour.
 
 \section{Discussions}
 
-This article explained two algorithms: strand-symmetric locally consistent grammar and grammar chaining.
+This article introduced two algorithms: strand-symmetric locally consistent grammar and grammar chaining.
 Strand-symmetric LCG is an extension to LCG~\citep{DBLP:conf/wea/Diaz-Dominguez25} for double-strand DNA strings.
 It parses DNA strings to the same set of phrases regardless of their strands.
 This helps to reduce the size of the grammar and make phrase matches more apparent.
 The grammar chaining algorithm finds long approximate matches.
 It departs from most existing efforts that focus on relatively short exact matches or approximate matches under small edit distance.
-This algorithm does not have a theoretical guarantee on sensitivity but it has decent practical accuracy on real human data.
+Our grammar chaining algorithm does not have a theoretical guarantee on sensitivity but it appears to have decent accuracy on practical data.
 
 The current implementation, minipan, proves the feasibility of the two algorithms at terabase scale.
-However, it is missing several important features.
+However, it is still missing several important features.
 For example, the chaining algorithm does not consider recombinations in long reads.
 The outputted chains to many genomes are not immediately useful to most downstream applications.
 The implementation is tuned for human data but may not work well for other types of input.
 We need to address at least some of these limitations to make minipan more useful in practice.
 
-With strand-specific LCG, we could find private alleles in a genome absent from the others.
+Strand-specific LCG may have other applications.
+For example, we could find private alleles in a genome absent from the others.
 This might be useful for calling rare mutations in patients with mendelian diseases.
 Applying the method to high-quality trio assemblies could identify de novo mutations only in the child.
 We could use a similar chaining algorithm to confirm whether discordant short-read pairs are caused by structural variants missing from a linear reference genome.
 Minipan can construct a grammar for human HiFi reads at 39-fold coverage in 16 minutes.
 Perhaps applying grammar chaining to a large read set could lead to a faster algorithm than chaining one read at a time.
 There may also be a fast algorithm to find all-vs-all read overlaps by traversing the resultant grammar.
-Strand-specific LCG has potentials for a variety of sequence-analysis applications.
+It will be interesting to see what practical problems strand-specific LCG can tackle in future.
 
 \bibliographystyle{apalike}
 {\small\bibliography{minipan}}
